@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-slate-950 text-slate-100 antialiased;
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* Chế độ trình chiếu trước hội đồng: tăng cỡ chữ dễ đọc từ xa */
+body.presentation-mode {
+  font-size: 108%;
+}
+

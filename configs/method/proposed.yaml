@@ -1,0 +1,34 @@
+# ====================================================================
+# Cấu hình phương pháp Identity-Regularized Transport (Paper 4)
+# LƯU Ý: Điền chính xác các siêu tham số thực nghiệm của bài báo /
+# protocol AdaGauss trước khi chạy tái tạo số liệu chính thức.
+# ====================================================================
+
+stage1:
+  epochs_first_task: 100
+  epochs_incremental: 60
+  lr: 0.05
+  weight_decay: 0.0005
+  momentum: 0.9
+  lambda_kd: 10.0
+  lambda_ac: 1.0
+  optimizer: sgd
+  scheduler: cosine
+
+stage2:
+  use_adversarial: true
+  r: 25                       # số ứng viên chọn cho mỗi lớp cũ (Candidate Selection)
+  K: 3                        # số bước cập nhật normalized gradient (Table 3a)
+  eta: 8.0                    # step size alpha/eta (Table 3b)
+  lambda_grid: [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0]
+  holdout_ratio: 0.2          # tỉ lệ ảnh thật held-out để chọn lambda_h, lambda_z
+
+classifier:
+  gamma: 0.1                  # hệ số co (shrinkage) cho ma trận hiệp phương sai
+  open_set_quantile: 0.95     # [Mở rộng demo] ngưỡng phát hiện đối tượng lạ (Unknown)
+
+variants:
+  - proposed                  # đầy đủ: ảnh thật + mẫu đối kháng được NCM chấp nhận
+  - real_only                 # chỉ dùng ảnh thật của Task hiện tại để ước lượng transport
+  - no_adapt                  # không cập nhật thống kê lớp cũ (minh họa hiện tượng quên)
+

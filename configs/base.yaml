@@ -1,0 +1,21 @@
+seed: 1993
+
+paths:
+  data_root: ${env:EFCIL_DATA_ROOT,./data}
+  run_root: ${env:EFCIL_RUN_ROOT,./runs}
+  bundle_root: ${env:EFCIL_BUNDLE_ROOT,./bundles}
+
+model:
+  backbone: resnet18
+  feat_dim: 512          # d: không gian đặc trưng sau backbone
+  proj_dim: 64           # S: không gian đặc trưng sau affine projector
+
+eval:
+  batch_size: 256
+  topk: 5
+
+logging:
+  tensorboard: true
+  save_viz_samples: 12   # số mẫu thumbnail lưu để minh họa trên UI (KHÔNG dùng lại khi train)
+  pca_samples_per_class: 30
+

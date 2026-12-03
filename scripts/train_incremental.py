@@ -188,7 +188,12 @@ def main() -> None:
         te_ds = _make_test_dataset(split.dataset, data_root, seen_classes, spec)
 
         tr_loader = DataLoader(
-            tr_ds, batch_size=train_bs, shuffle=True, num_workers=num_workers, pin_memory=True
+            tr_ds,
+            batch_size=train_bs,
+            shuffle=True,
+            drop_last=len(tr_ds) >= train_bs,
+            num_workers=num_workers,
+            pin_memory=True,
         )
         tr_clean_loader = DataLoader(
             tr_clean_ds, batch_size=eval_bs, shuffle=False, num_workers=num_workers, pin_memory=True

@@ -103,10 +103,13 @@ def train_stage1_task(
             optimizer.zero_grad(set_to_none=True)
             if use_scaler:
                 scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(params, max_norm=5.0)
                 scaler.step(optimizer)
                 scaler.update()
             else:
                 loss.backward()
+                torch.nn.utils.clip_grad_norm_(params, max_norm=5.0)
                 optimizer.step()
 
             total_loss += float(loss.item())

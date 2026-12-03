@@ -30,15 +30,27 @@ def export_onnx_model(model, out_path: Path, crop_size: int) -> bool:
         model_cpu = model.eval().cpu()
         dummy = torch.randn(1, 3, crop_size, crop_size, dtype=torch.float32)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        torch.onnx.export(
-            model_cpu,
-            dummy,
-            str(out_path),
-            input_names=["image"],
-            output_names=["h", "z"],
-            dynamic_axes={"image": {0: "B"}, "h": {0: "B"}, "z": {0: "B"}},
-            opset_version=17,
-        )
+        try:
+            torch.onnx.export(
+                model_cpu,
+                dummy,
+                str(out_path),
+                input_names=["image"],
+                output_names=["h", "z"],
+                dynamic_axes={"image": {0: "B"}, "h": {0: "B"}, "z": {0: "B"}},
+                opset_version=17,
+                dynamo=False,
+            )
+        except TypeError:
+            torch.onnx.export(
+                model_cpu,
+                dummy,
+                str(out_path),
+                input_names=["image"],
+                output_names=["h", "z"],
+                dynamic_axes={"image": {0: "B"}, "h": {0: "B"}, "z": {0: "B"}},
+                opset_version=17,
+            )
         return True
     except Exception as exc:
         print(f"[Warn] Không xuất được ONNX ({exc}); bundle vẫn lưu model.pt.")

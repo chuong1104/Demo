@@ -1,0 +1,11 @@
+dataset:
+  name: cifar100
+  num_classes: 100
+  num_tasks: 10
+  image_size: 32
+  crop_size: 32
+  cifar_stem: true
+  pretrained: false
+  mean: [0.5071, 0.4867, 0.4408]
+  std: [0.2675, 0.2565, 0.2761]
+

@@ -29,10 +29,13 @@ def train_stage1_task(
     precision = hw.get("precision", "fp32") if device.startswith("cuda") else "fp32"
     epochs = int(s1["epochs_first_task"] if task_idx_1based == 1 else s1["epochs_incremental"])
     lr = float(s1["lr"])
+    backbone_lr = s1.get("backbone_lr", None)
     wd = float(s1.get("weight_decay", 5e-4))
     momentum = float(s1.get("momentum", 0.9))
     lam_kd = float(s1.get("lambda_kd", 10.0))
-    lam_ac = float(s1.get("lambda_ac", 1.0))
+    lam_ac = float(s1.get("lambda_ac", 10.0))
+    opt_name = str(s1.get("optimizer", "sgd")).lower()
+    sched_name = str(s1.get("scheduler", "multistep")).lower()
 
     # Ánh xạ nhãn toàn cục của Task hiện tại sang 0..|C_t|-1 cho CrossEntropy head tạm thời
     cls_to_local = {int(c): i for i, c in enumerate(task_classes)}
@@ -46,12 +49,30 @@ def train_stage1_task(
         for p in old_model.parameters():
             p.requires_grad_(False)
 
-    params = list(model.parameters()) + list(head.parameters())
-    if distiller is not None:
-        params += list(distiller.parameters())
+    head_and_dist_params = list(head.parameters()) + (list(distiller.parameters()) if distiller is not None else [])
+    if backbone_lr is not None and hasattr(model, "backbone") and hasattr(model, "projector"):
+        backbone_params = list(model.backbone.parameters())
+        proj_params = list(model.projector.parameters())
+        param_groups = [
+            {"params": backbone_params, "lr": float(backbone_lr)},
+            {"params": proj_params + head_and_dist_params, "lr": lr},
+        ]
+        params = backbone_params + proj_params + head_and_dist_params
+    else:
+        params = list(model.parameters()) + head_and_dist_params
+        param_groups = [{"params": params, "lr": lr}]
 
-    optimizer = torch.optim.SGD(params, lr=lr, momentum=momentum, weight_decay=wd)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs))
+    if opt_name == "adamw":
+        optimizer = torch.optim.AdamW(param_groups, lr=lr, weight_decay=wd)
+    else:
+        optimizer = torch.optim.SGD(param_groups, lr=lr, momentum=momentum, weight_decay=wd)
+
+    if sched_name == "multistep":
+        milestones = [int(m) for m in s1.get("milestones", [60, 120, 180])]
+        lr_gamma = float(s1.get("lr_gamma", 0.1))
+        scheduler = torch.optim.lr_scheduler.MultiStepLR(optimizer, milestones=milestones, gamma=lr_gamma)
+    else:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs))
     use_scaler = precision == "fp16" and device.startswith("cuda")
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
 

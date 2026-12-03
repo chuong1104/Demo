@@ -100,18 +100,30 @@ def main() -> None:
     parser.add_argument("--run-name", type=str, required=True, help="Tên định danh của run/bundle")
     parser.add_argument("--resume", choices=["auto", "none"], default="auto")
     parser.add_argument("--max-tasks", type=int, default=0, help="Giới hạn số Task để chạy thử nhanh (0 = tất cả)")
+    parser.add_argument("--seed", type=int, default=None, help="Ghi đè random seed (mặc định dùng seed của split/config)")
     args = parser.parse_args()
 
     cfg = load_configs(args.config)
-    seed = int(cfg.get("seed", 1993))
+    split = TaskSplit.load(args.split)
+
+    # Tự động áp dụng siêu tham số Stage I theo đúng dataset (CIFAR-100 scratch vs CUB-200 pretrained)
+    ds_stage1 = cfg.get("stage1_by_dataset", {}).get(split.dataset)
+    if isinstance(ds_stage1, dict):
+        cfg.setdefault("stage1", {}).update(ds_stage1)
+
+    seed = int(args.seed) if args.seed is not None else int(getattr(split, "seed", cfg.get("seed", 1993)))
+    cfg["seed"] = seed
     seed_everything(seed)
 
     hw_cfg = cfg.get("hardware", {})
     hw_info = configure_cuda_hardware(tf32=bool(hw_cfg.get("tf32", False)))
     device = "cuda" if hw_info["cuda_available"] else "cpu"
-    print(f"[Env] Device={device} ({hw_info['device_name']}), Git={get_git_commit()}")
-
-    split = TaskSplit.load(args.split)
+    print(
+        f"[Env] Device={device} ({hw_info['device_name']}), Git={get_git_commit()}, "
+        f"Dataset={split.dataset}, Seed={seed}, Stage1={cfg['stage1'].get('optimizer', 'sgd')}/"
+        f"{cfg['stage1'].get('scheduler', 'multistep')} lr={cfg['stage1'].get('lr')} "
+        f"(backbone_lr={cfg['stage1'].get('backbone_lr')})"
+    )
     # Nếu chạy CUB-200 thật trên Colab, cập nhật tên loài thực tế từ classes.txt nếu có
     data_root = Path(cfg["paths"]["data_root"])
     cub_cls_txt = data_root / "CUB_200_2011" / "classes.txt"
@@ -331,10 +343,33 @@ def main() -> None:
 
         done_marker.write_text("ok\n", encoding="utf-8")
         old_model = copy.deepcopy(model).eval()
-        print(
-            f"[Task {t_idx:02d} DONE] Proposed Acc={task_eval_variants['proposed']['overall_acc']:.2f}% | "
-            f"No-Adapt Acc={task_eval_variants.get('no_adapt', {}).get('overall_acc', 0.0):.2f}%"
+        prop_m = task_eval_variants["proposed"]
+        real_acc = task_eval_variants.get("real_only", {}).get("overall_acc", 0.0)
+        noad_acc = task_eval_variants.get("no_adapt", {}).get("overall_acc", 0.0)
+        acc_rate = stage2_info.get("acceptance_rate")
+        acc_rate_str = f" | NCM-Accept={acc_rate * 100:.1f}%" if acc_rate is not None else ""
+        old_new_str = (
+            f" (old={prop_m['old_acc']:.2f}%, new={prop_m['new_acc']:.2f}%)"
+            if prop_m.get("old_acc") is not None and prop_m.get("new_acc") is not None
+            else ""
         )
+        print(
+            f"[Task {t_idx:02d} DONE] Proposed={prop_m['overall_acc']:.2f}%{old_new_str} | "
+            f"Real-Only={real_acc:.2f}% | No-Adapt={noad_acc:.2f}%{acc_rate_str}"
+        )
+
+    if all_task_metrics:
+        agg_final = {
+            v: summarize_incremental_curve([m["variants"][v]["overall_acc"] for m in all_task_metrics])
+            for v in variants
+        }
+        print(f"\n=== FINAL SUMMARY ({args.run_name} | {split.dataset} T={total_tasks} | seed={seed}) ===")
+        for v in variants:
+            print(f"  {v:10s} -> A_last = {agg_final[v]['a_last']:.2f}% | A_inc = {agg_final[v]['a_inc']:.2f}%")
+        bench_key = f"{split.dataset}_T{split.num_tasks}"
+        ref = PAPER_BENCHMARKS.get(bench_key, {}).get("Paper Ours + AdvAttack")
+        if ref:
+            print(f"  Paper Ref  -> A_last = {ref['a_last']:.2f}% | A_inc = {ref['a_inc']:.2f}%")
 
 
 if __name__ == "__main__":

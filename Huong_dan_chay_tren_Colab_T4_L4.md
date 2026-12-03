@@ -22,7 +22,7 @@ git init
 git add .
 git commit -m "feat: ready for Colab T4/L4 training"
 git branch -M main
-git remote add origin https://github.com/<TEN_USER_CUA_BAN>/efcil-demo.git
+git remote add origin https://github.com/chuong1104/Demo.git
 git push -u origin main
 ```
 

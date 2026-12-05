@@ -17,6 +17,11 @@ dist/
 /runs/
 /bundles/
 /checkpoints/
+/dataset_cache/
+/temp_uploads/
+/phase1_gradio_temp/
+/continual_vision_runs/
+*.ipynb.tmp
 !/bundles/.gitkeep
 !/runs/.gitkeep
 *.pt

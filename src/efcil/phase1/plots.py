@@ -16,6 +16,9 @@ def empty(title):
 def line(title, series, ylabel):
     fig = go.Figure()
     for name, x, y in series:
+        name = {"ours": "Có hiệu chỉnh thống kê", "ours_adv": "Hiệu chỉnh + ảnh đối kháng",
+                "no_adapt": "Không hiệu chỉnh thống kê", "old_acc": "Lớp đã học trước đó",
+                "new_acc": "Lớp vừa học"}.get(name, name)
         fig.add_trace(go.Scatter(name=name, x=x, y=y, mode="lines+markers", connectgaps=False))
     fig.update_layout(title=title, xaxis_title="Task / epoch", yaxis_title=ylabel,
                       template="plotly_white")
@@ -32,7 +35,7 @@ def ellipse(fig, mean, covariance, name, color):
 
 
 def all_plots(service, feature_class=None):
-    names = ["Accuracy (%)", "Old / New (%)", "Forgetting (pp)", "Task accuracy matrix (%)",
+    names = ["Độ chính xác qua các lượt học (%)", "Lớp cũ và lớp mới (%)", "Mức quên (điểm phần trăm)", "Task accuracy matrix (%)",
              "Confusion · counts", "Per-class accuracy (%)", "Loss", "PCA · shared basis",
              "Covariance · stale / transported / delta", "Mean drift (L2)", "Lambda validation MSE",
              "Adversarial acceptance", "Gaussian memory (MiB / method)", "Timing (seconds)",

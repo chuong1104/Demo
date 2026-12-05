@@ -27,15 +27,15 @@ Không dùng keepalive hoặc công cụ giả lập tương tác để kéo dà
 
 ## 3. Demo Quick 4 task
 
-New Run → mode `quick` → Validate Next Planned Task → Train Next Task. Task 1 học bottle/bowl/can/cup/plate; các task tiếp theo đúng danh sách đặc tả. Epoch và siêu tham số xem YAML/config trong Dashboard. Không sửa config theo test accuracy.
+**1. Bắt đầu** → giữ **Demo có sẵn** → **Tạo phiên học**. Sang **2. Học thêm** và bấm **Bắt đầu học lượt này**. Task 1 học bottle/bowl/can/cup/plate; các task tiếp theo đúng danh sách đặc tả. Epoch và siêu tham số xem YAML/config trong Dashboard. Không sửa config theo test accuracy.
 
-Predict: chọn CIFAR test class ID rồi Random CIFAR Test Image, hoặc upload ảnh. Predict luôn dùng mọi lớp đã học. Ảnh unseen vẫn bị ép vào một lớp đã học; không có Unknown. Output có top-k distance, model version, candidate IDs và latency. Giữ cùng ảnh, đổi checkpoint task để so trước/sau.
+**3. Thử nhận dạng**: chọn tên lớp rồi **Lấy một ảnh mẫu**, hoặc upload ảnh, sau đó bấm **Nhận dạng ảnh**. Predict luôn dùng mọi lớp đã học. Ảnh unseen vẫn bị ép vào một lớp đã học; không có Unknown. Output có top-k distance, model version, candidate IDs và latency. Giữ cùng ảnh, đổi checkpoint task để so trước/sau.
 
 Sau task 2 mở Evaluation, Feature Lab, Adversarial Lab, Compare. Các bank dùng cùng model Stage I để so riêng ảnh hưởng Stage II; mỗi method giữ bank riêng qua chuỗi task. Forgetting là pp và có thể âm; task 1 là N/A.
 
 Feature Lab mặc định vẽ tối đa 5 lớp trên một PCA basis duy nhất fit từ test reference sau commit. Ellipse 95% giả định Gaussian 2D. Chọn Class ID để xem raw covariance/eigenvalues. Test reference chỉ để phân tích, không quay vào learner.
 
-Memory & Checkpoints → Export để lấy ZIP gồm metrics/per_class/epochs/transport/adversarial CSV, JSON, report và biểu đồ HTML có thể mở độc lập. Không chứa ảnh train hay adversarial.
+**4. Kết quả → Tải báo cáo kết quả** để lấy ZIP gồm metrics/per_class/epochs/transport/adversarial CSV, JSON, report và biểu đồ HTML có thể mở độc lập. Không chứa ảnh train hay adversarial.
 
 ## 4. Sandbox: thêm lớp và ảnh
 
@@ -49,9 +49,9 @@ Custom classes chưa có test độc lập không có accuracy: N/A; metric CIFA
 
 ## 5. Resume, retry và CLI (cũng chỉ trong Colab)
 
-Sau reconnect, chạy lại notebook với cùng config/hyperparameters; chọn run Drive rồi Load / Resume Run. Nhấn Train Next Task để tiếp tục epoch boundary đã lưu. AMP scaler/optimizer/scheduler được phục hồi; thứ tự dữ liệu và augmentation được seed theo epoch. Đổi GPU có thể làm thay đổi sai số số học; batch size mới có thể thay trajectory. Runtime thực tế ghi theo task.
+Sau reconnect, chạy lại notebook với cùng config/hyperparameters; mở **1. Bắt đầu → Tiếp tục phiên đã lưu trên Drive**, chọn phiên rồi **Mở phiên và tiếp tục**. Nhấn **Bắt đầu học lượt này** ở bước 2 để tiếp tục epoch boundary đã lưu. AMP scaler/optimizer/scheduler được phục hồi; thứ tự dữ liệu và augmentation được seed theo epoch. Đổi GPU có thể làm thay đổi sai số số học; batch size mới có thể thay trajectory. Runtime thực tế ghi theo task.
 
-Cancel Request đánh dấu Event; learner dừng tại batch/stage an toàn, giữ nguyên version đã commit. Nếu evaluation lỗi sau commit, model mới vẫn giữ được; bấm Evaluate Seen Classes / Retry. Muốn đổi draft/hyperparameters của job dở, tạo run mới thay vì sửa checkpoint nội bộ.
+**Yêu cầu dừng** đánh dấu Event; learner dừng tại batch/stage an toàn, giữ nguyên version đã commit. Nếu evaluation lỗi sau commit, model mới vẫn giữ được; bấm **Đánh giá lại mô hình hiện tại** ở bước 4. Muốn đổi draft/hyperparameters của job dở, tạo run mới thay vì sửa checkpoint nội bộ.
 
 Dừng cell UI trước khi chạy CLI; không mở hai writer vào cùng run trên hai runtime:
 

@@ -17,7 +17,7 @@ Mở notebook, chọn **Runtime → Change runtime type → T4 GPU hoặc L4 GPU
 - Stage II identity ridge ở FP64, chọn lambda_h/z bằng real train/validation pairs của task hiện tại; real pairs + adversarial pixel [0,1], NCM acceptance trên mọi prototype cũ.
 - Ba Gaussian bank `no_adapt`, `ours`, `ours_adv` dùng chung Stage I, mỗi bank có lịch sử riêng; không replay ảnh train cũ.
 - Mahalanobis correlation normalization, Cholesky/solve, cache theo version, global IDs; closed-set, không tự gán Unknown.
-- Gradio 9 tab: dữ liệu/draft/custom upload, train/cancel, predict/checkpoint trước-sau, evaluate, PCA chung basis/ellipse/covariance/drift, adversarial aggregate, compare, memory/checkpoints/export.
+- Gradio theo 4 bước: **Bắt đầu → Học thêm → Thử nhận dạng → Kết quả**. Chọn lớp theo tên, xem nhóm lớp sắp học và kết quả nhận dạng dễ đọc. Các phân tích PCA/covariance/adversarial/compare/checkpoint nằm trong mục mở rộng.
 - Accuracy, old/new, top-k, macro, coverage, forgetting, A_inc, confusion, loss, lambda, memory, timing; 15 biểu đồ và export CSV/JSON/HTML/report ZIP từ dữ liệu thật.
 - Commit checksum trước khi xuất bản latest; weights-only load; resume tại epoch/task boundary; failure/cancel không thay model đã commit.
 

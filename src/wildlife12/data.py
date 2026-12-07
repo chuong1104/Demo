@@ -2,6 +2,7 @@ import hashlib
 import io
 import random
 import shutil
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from torch.utils.data import Dataset
 from torchvision import transforms
 
 from wildlife12.manifest import CLASSES, read_manifest
+from wildlife12.training_log import format_progress
 
 
 MEAN = [0.485, 0.456, 0.406]
@@ -49,6 +51,7 @@ def image_path(root, relative):
 
 def stage_images(rows, root, destination, progress=None, verify_images=True):
     """Copy ảnh được cấp; tùy chọn kiểm tra SHA và giải mã trước khi train."""
+    begin = time.perf_counter()
     for index, row in enumerate(rows, 1):
         source = image_path(root, row["relative_path"])
         target = image_path(destination, row["relative_path"])
@@ -61,7 +64,7 @@ def stage_images(rows, root, destination, progress=None, verify_images=True):
             with Image.open(target) as im:
                 ImageOps.exif_transpose(im).convert("RGB").load()
         if progress and (index == 1 or index % 200 == 0 or index == len(rows)):
-            progress(f"Stage {index}/{len(rows)} ảnh ({index / len(rows):.0%})")
+            progress(format_progress("Copy ảnh", index, len(rows), time.perf_counter() - begin, unit="ảnh"))
 
 
 def make_transform(train=False):

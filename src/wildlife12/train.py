@@ -17,13 +17,7 @@ from wildlife12.data import CLASSES, MEAN, STD, TaskDataset, read_manifest, stag
 from wildlife12.gaussian import GaussianClassifier, compute_stats
 from wildlife12.model import Representation, anti_collapse
 from wildlife12.storage import save_checkpoint, sha256, sync_run, write_json
-
-
-def log_message(path, message):
-    line = f"[{time.strftime('%H:%M:%S', time.gmtime())} UTC] {message}"
-    print(line, flush=True)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
+from wildlife12.training_log import duration, format_progress, log_message
 
 
 def seed_worker(worker_id):
@@ -69,6 +63,7 @@ def validate(model, head, loader, device, access, progress=None, log_every=20):
     model.eval()
     head.eval()
     total, correct, loss = 0, 0, 0.0
+    begin = time.perf_counter()
     for step, (images, labels, ids) in enumerate(loader, 1):
         access("validation", labels, ids)
         images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
@@ -78,7 +73,8 @@ def validate(model, head, loader, device, access, progress=None, log_every=20):
         correct += int((logits.argmax(1) == labels).sum())
         total += len(labels)
         if progress and (step == 1 or step % log_every == 0 or step == len(loader)):
-            progress(f"Validation {step}/{len(loader)} | CE={loss / total:.4f} | Acc={correct / total:.2%}")
+            progress(format_progress("Valid", step, len(loader), time.perf_counter() - begin,
+                                     f"CE {loss / total:.4f} | acc {correct / total:.2%}"))
     return {"ce": loss / total, "accuracy": correct / total}
 
 
@@ -102,22 +98,30 @@ def train_task0(config, resume=None, smoke=False):
     log_every = config.get("log_every", 20)
     if not isinstance(log_every, int) or log_every < 1:
         raise ValueError("log_every phải là số nguyên >= 1")
-    def report(message):
-        log_message(output / "training.log", message)
+    def report(message, progress=False):
+        log_message(output / "training.log", message, progress)
 
-    report(f"Bắt đầu Task 0 | method={config['method']} | seed={config['seed']}")
+    def progress(message):
+        report(message, progress=True)
+
+    report("=" * 88)
+    report(f"TASK 0 | {config['method']} | seed {config['seed']} | {config['epochs']} epoch")
+    report("[1/4] CHUẨN BỊ DỮ LIỆU")
     report(f"Đọc manifest: {Path(config['data_root']) / config['manifest']}")
     manifest = Path(config["data_root"]) / config["manifest"]
     rows = read_manifest(manifest)
     train_rows = task_rows(rows, "train", smoke)
     val_rows = task_rows(rows, "validation", smoke)
     split_hash = sha256(manifest)
-    print(json.dumps(summary(train_rows + val_rows), indent=2), flush=True)
-    report(f"Dữ liệu: train={len(train_rows)} | validation={len(val_rows)} | chưa đọc test")
+    counts = summary(train_rows + val_rows)
+    report(f"{'Lớp':<16} {'Train':>8} {'Valid':>8}")
+    for name in CLASSES[:3]:
+        report(f"{name:<16} {counts[f'train/{name}']:>8} {counts[f'validation/{name}']:>8}")
+    report(f"Tổng: {len(train_rows)} train | {len(val_rows)} validation | test chưa sử dụng")
     verify_images = config.get("verify_images", False)
     report(f"Stage ảnh: {config['stage_dir']} | kiểm tra SHA/giải mã trước train={verify_images}")
     stage_images(train_rows + val_rows, config["data_root"], config["stage_dir"],
-                 progress=report, verify_images=verify_images)
+                 progress=progress, verify_images=verify_images)
     random.seed(config["seed"])
     np.random.seed(config["seed"])
     torch.manual_seed(config["seed"])
@@ -143,6 +147,9 @@ def train_task0(config, resume=None, smoke=False):
         model.to(memory_format=torch.channels_last)
     report(f"Tăng tốc: channels_last={channels_last} | cudnn_benchmark={torch.backends.cudnn.benchmark} | "
            f"prefetch={config.get('prefetch_factor', 2)} | persistent_workers={train_loader.persistent_workers}")
+    report(f"Lưu local: {output} | Drive: {config.get('persist_dir') or 'tắt'}")
+    report("Metric train là trung bình từ đầu epoch; loss = CE + lambda_AC × AC (AC có thể âm)")
+    report("Validation mỗi epoch dùng head CE; Gaussian được đánh giá sau khi chốt model")
     params = list(model.parameters()) + list(head.parameters())
     optimizer = torch.optim.SGD(params, lr=config["lr"], momentum=config["momentum"],
                                 weight_decay=config["weight_decay"])
@@ -194,9 +201,10 @@ def train_task0(config, resume=None, smoke=False):
     write_json(output / "dataset_snapshot.json", {"split_hash": split_hash, "classes": CLASSES,
                "actual": summary(train_rows + val_rows),
                "targets_per_class": {"train": 1040, "validation": 130, "test": 130}})
+    report("[2/4] HUẤN LUYỆN BIỂU DIỄN | chọn checkpoint epoch cuối")
     for epoch in range(start, config["epochs"]):
         begin = time.perf_counter()
-        report(f"Epoch {epoch + 1}/{config['epochs']} | LR={optimizer.param_groups[0]['lr']:.6g}")
+        report(f"--- Epoch {epoch + 1:02d}/{config['epochs']:02d} | LR {optimizer.param_groups[0]['lr']:.6g} ---")
         model.train()
         head.train()
         totals = Counter()
@@ -234,19 +242,17 @@ def train_task0(config, resume=None, smoke=False):
             if step == 1 or step % log_every == 0 or step == len(train_loader):
                 totals["ce"], totals["ac"], totals["correct"] = metric_sums.tolist()
                 elapsed = time.perf_counter() - begin
-                eta = elapsed / step * (len(train_loader) - step)
                 avg_ce, avg_ac = totals["ce"] / totals["n"], totals["ac"] / totals["n"]
                 vram = torch.cuda.max_memory_allocated() / 1024 ** 2 if device.type == "cuda" else 0
-                report(f"Train {step}/{len(train_loader)} ({step / len(train_loader):.0%}) | "
-                       f"Loss={avg_ce + config['lambda_ac'] * avg_ac:.4f} | CE={avg_ce:.4f} | "
-                       f"AC={avg_ac:.4f} | Acc={totals['correct'] / totals['n']:.2%} | "
-                       f"{totals['n'] / elapsed:.1f} ảnh/s | ETA train={eta:.0f}s | peak VRAM={vram:.0f} MB")
+                progress(format_progress("Train", step, len(train_loader), elapsed,
+                         f"loss {avg_ce + config['lambda_ac'] * avg_ac:.4f} | CE {avg_ce:.4f} | "
+                         f"AC {avg_ac:.4f} | acc {totals['correct'] / totals['n']:.2%} | "
+                         f"{totals['n'] / elapsed:.1f} ảnh/s | VRAM đỉnh {vram / 1024:.2f} GiB"))
             previous_batch_end = time.perf_counter()
         if device.type == "cuda":
             torch.cuda.synchronize()
         train_seconds = time.perf_counter() - begin
-        report("Đang chạy validation...")
-        val = validate(model, head, val_loader, device, access, report, log_every)
+        val = validate(model, head, val_loader, device, access, progress, log_every)
         log = {"epoch": epoch + 1, "train_ce": totals["ce"] / totals["n"],
                "train_ac": totals["ac"] / totals["n"], "lambda_ac": config["lambda_ac"],
                "train_loss": (totals["ce"] + config["lambda_ac"] * totals["ac"]) / totals["n"],
@@ -256,11 +262,16 @@ def train_task0(config, resume=None, smoke=False):
                "train_images_per_second": totals["n"] / train_seconds,
                "peak_vram_mb": torch.cuda.max_memory_allocated() / 1024 ** 2 if device.type == "cuda" else 0}
         scheduler.step()
+        best = max([*history, log], key=lambda entry: entry["validation"]["accuracy"])
+        log["best_validation_accuracy"] = best["validation"]["accuracy"]
+        log["best_validation_epoch"] = best["epoch"]
         history.append(log)
-        report(f"Epoch {epoch + 1} xong | train loss={log['train_loss']:.4f} | "
-               f"train acc={log['train_accuracy']:.2%} | val CE={val['ce']:.4f} | "
-               f"val acc={val['accuracy']:.2%} | train+val={log['seconds']:.1f}s")
-        report(f"Đang lưu resume.pt: {output}")
+        report(f"KẾT QUẢ {epoch + 1:02d}/{config['epochs']:02d} | train loss {log['train_loss']:.4f}, "
+               f"acc {log['train_accuracy']:.2%} | valid CE {val['ce']:.4f}, acc {val['accuracy']:.2%} | "
+               f"best valid {log['best_validation_accuracy']:.2%} @ epoch {log['best_validation_epoch']} | "
+               f"train+valid {duration(log['seconds'])}")
+        report("[LƯU] Đang ghi resume.pt và log...")
+        save_begin = time.perf_counter()
         save_checkpoint(output / "resume.pt", {
             "config": config, "split_hash": split_hash, "epoch": epoch,
             "model_state": model.state_dict(), "head_state": head.state_dict(),
@@ -273,24 +284,30 @@ def train_task0(config, resume=None, smoke=False):
         with open(output / "train_log.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(log) + "\n")
         write_json(output / "data_access.json", access.report())
-        report(f"Đồng bộ Drive: {config['persist_dir']}" if config.get("persist_dir") else "Chỉ lưu local")
-        sync_run(output, config.get("persist_dir"))
-        report(f"Đã lưu epoch {epoch + 1}")
+        if config.get("persist_dir"):
+            report("[LƯU] Đang đồng bộ và xác nhận bản Drive...")
+        sync_run(output, config.get("persist_dir"), verbose=False)
+        report(f"[OK] Epoch {epoch + 1:02d} đã lưu {'local + Drive' if config.get('persist_dir') else 'local'} "
+               f"| thời gian lưu {duration(time.perf_counter() - save_begin)}")
     del train_loader  # Giải phóng worker và cache train trước khi tính stats.
-    report("Đang tính thống kê Gaussian trên train với tiền xử lý xác định...")
+    report("[3/4] THỐNG KÊ GAUSSIAN VÀ HIỆU CHỈNH VALIDATION")
     stats_loader = make_loader(train_rows, config["stage_dir"], "train", config)
-    stats = compute_stats(model, stats_loader, device, access)
+    stats = compute_stats(model, stats_loader, device, access, progress=progress, log_every=log_every)
     del stats_loader
     report(f"Đã tính thống kê | số ảnh/lớp={stats['counts'].tolist()}")
     classifier = GaussianClassifier(stats, config["gamma"], config["covariance_jitter"], device)
     distances, labels_all = [], []
     report("Đang hiệu chỉnh ngưỡng từ validation...")
+    calibration_begin = time.perf_counter()
     with torch.no_grad():
-        for images, labels, ids in val_loader:
+        for step, (images, labels, ids) in enumerate(val_loader, 1):
             access("calibration", labels, ids)
             _, z = model(images.to(device))
             distances.append(classifier.distances(z).cpu())
             labels_all.append(labels)
+            if step == 1 or step % log_every == 0 or step == len(val_loader):
+                progress(format_progress("Hiệu chỉnh", step, len(val_loader),
+                                         time.perf_counter() - calibration_begin))
     distances = torch.cat(distances)
     threshold = float(torch.quantile(distances.min(1).values, 0.95))
     gaussian_accuracy = float((distances.argmin(1) == torch.cat(labels_all)).float().mean())
@@ -302,7 +319,7 @@ def train_task0(config, resume=None, smoke=False):
                   "preprocess": {"resize": 256, "crop": 224, "mean": MEAN, "std": STD},
                   "unknown_threshold": threshold, "threshold_source": "validation min-distance quantile 0.95",
                   "selection": "last_epoch", "environment": environment}
-    report("Đang lưu và kiểm tra nạp lại checkpoint.pt...")
+    report("[4/4] LƯU VÀ KIỂM TRA CHECKPOINT HOÀN TẤT")
     save_checkpoint(output / "checkpoint.pt", checkpoint)
     # Nạp lại representation và classifier, so sánh dự đoán cùng batch.
     loaded = torch.load(output / "checkpoint.pt", map_location="cpu", weights_only=False)
@@ -323,6 +340,12 @@ def train_task0(config, resume=None, smoke=False):
     digest = sha256(output / "checkpoint.pt")
     write_json(output / "COMPLETE.json", {"checkpoint_sha256": digest, "task_id": 0,
                "method": config["method"], "evaluated": False})
-    report(f"Task 0 hoàn tất, checkpoint đã kiểm tra: {output / 'checkpoint.pt'}")
+    report(f"[OK] Đã nạp lại checkpoint, dự đoán khớp | Gaussian valid acc {gaussian_accuracy:.2%}")
+    report(f"Checkpoint: {output / 'checkpoint.pt'}")
     report(f"Log: {output / 'training.log'} | {output / 'train_log.jsonl'}")
-    sync_run(output, config.get("persist_dir"))
+    report("HOÀN TẤT TASK 0 | checkpoint epoch cuối | chưa đánh giá test")
+    if config.get("persist_dir"):
+        report("[LƯU] Đang đồng bộ checkpoint hoàn tất về Drive...")
+    sync_run(output, config.get("persist_dir"), verbose=False)
+    if config.get("persist_dir"):
+        print(f"[OK] Checkpoint và log đã được xác nhận trên Drive: {config['persist_dir']}", flush=True)

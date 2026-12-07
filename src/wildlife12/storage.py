@@ -26,7 +26,7 @@ def save_checkpoint(path, state):
     temp.replace(path)
 
 
-def sync_run(output, destination):
+def sync_run(output, destination, verbose=True):
     if not destination:
         return
     output, destination = Path(output), Path(destination)
@@ -45,4 +45,5 @@ def sync_run(output, destination):
             if sha256(source) != sha256(temp):
                 raise IOError(f"Drive copy lỗi: {source.name}")
             temp.replace(destination / source.name)
-    print(f"Đã kiểm tra và lưu: {destination}", flush=True)
+    if verbose:
+        print(f"Đã kiểm tra và lưu: {destination}", flush=True)

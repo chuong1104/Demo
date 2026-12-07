@@ -2,6 +2,7 @@ import csv
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 import yaml
@@ -14,6 +15,52 @@ from wildlife12.model import Representation, anti_collapse
 
 
 class CoreTests(unittest.TestCase):
+    def test_finetune_updates_backbone_and_new_layers_with_separate_learning_rates(self):
+        from torchvision.models import ResNet18_Weights, resnet18
+        from wildlife12.train import make_optimizer
+
+        # Kiểm tra lựa chọn pretrained mà không tải weights trong unit test.
+        def offline_resnet(*, weights):
+            self.assertIs(weights, ResNet18_Weights.IMAGENET1K_V1)
+            return resnet18(weights=None)
+
+        with patch("wildlife12.model.resnet18", side_effect=offline_resnet):
+            model = Representation(weights="IMAGENET1K_V1").train()
+        head = torch.nn.Linear(64, 3)
+        config = {"lr": 0.01, "backbone_lr": 0.001, "momentum": 0.9, "weight_decay": 0.0005}
+        optimizer = make_optimizer(model, head, config)
+        self.assertEqual([group["lr"] for group in optimizer.param_groups], [0.001, 0.01])
+        self.assertTrue(all(p.requires_grad for p in model.backbone.parameters()))
+        optimized = [id(p) for group in optimizer.param_groups for p in group["params"]]
+        expected = [id(p) for p in [*model.parameters(), *head.parameters()]]
+        self.assertCountEqual(optimized, expected)
+        self.assertEqual(len(optimized), len(set(optimized)))
+        before = [tensor.detach().clone() for tensor in
+                  (model.backbone.conv1.weight, model.projector.weight, head.weight)]
+        _, features = model(torch.randn(2, 3, 64, 64))
+        loss = torch.nn.functional.cross_entropy(head(features), torch.tensor([0, 1]))
+        loss.backward()
+        optimizer.step()
+        for old, current in zip(before, (model.backbone.conv1.weight, model.projector.weight, head.weight)):
+            self.assertFalse(torch.equal(old, current))
+        restored = make_optimizer(model, head, config)
+        restored.load_state_dict(optimizer.state_dict())
+        self.assertEqual([group["lr"] for group in restored.param_groups], [0.001, 0.01])
+
+    def test_checkpoint_loading_constructor_and_legacy_optimizer_remain_offline(self):
+        from torchvision.models import resnet18
+        from wildlife12.train import make_optimizer
+
+        with patch("wildlife12.model.resnet18", wraps=resnet18) as factory:
+            model = Representation()
+        factory.assert_called_once_with(weights=None)
+        head = torch.nn.Linear(64, 3)
+        config = {"lr": 0.01, "momentum": 0.9, "weight_decay": 0.0005}
+        old_optimizer = torch.optim.SGD([*model.parameters(), *head.parameters()], **config)
+        optimizer = make_optimizer(model, head, config)
+        optimizer.load_state_dict(old_optimizer.state_dict())
+        self.assertEqual(len(optimizer.param_groups), 1)
+
     def test_bad_image_error_identifies_sample_with_or_without_ram_cache(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "broken.jpg"

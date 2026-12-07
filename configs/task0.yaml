@@ -1,5 +1,6 @@
 # Cấu hình pilot, cần chọn lại bằng train/validation trước khi báo cáo.
-method: task0_ce_ac_pilot
+method: task0_ce_ac_imagenet_finetune_pilot
+backbone_weights: IMAGENET1K_V1
 seed: 42
 data_root: /content/drive/MyDrive/Wildlife12
 # CSV thực tế: path,label,class_id,task_id,split,sha256,width,height.
@@ -7,9 +8,9 @@ data_root: /content/drive/MyDrive/Wildlife12
 manifest: splits_v1/dataset.csv
 # Bỏ tính SHA từng ảnh và giải mã kiểm tra trước train; Dataset giải mã khi đọc batch.
 verify_images: false
-output_dir: /content/wildlife12_runtime/runs/task0_pilot
-persist_dir: /content/drive/MyDrive/Wildlife12_runs/task0_pilot
-stage_dir: /content/wildlife12_runtime/data/task0_pilot
+output_dir: /content/wildlife12_runtime/runs/task0_finetune_01
+persist_dir: /content/drive/MyDrive/Wildlife12_runs/task0_finetune_01
+stage_dir: /content/wildlife12_runtime/data/task0_finetune_01
 epochs: 30
 batch_size: 16
 num_workers: 2
@@ -23,6 +24,8 @@ cudnn_benchmark: false
 # Cập nhật thanh tiến độ sau mỗi 5 batch và batch đầu/cuối của epoch.
 log_every: 5
 lr: 0.01
+# Fine-tune tất cả lớp ResNet-18 với LR nhỏ hơn projector/head khởi tạo mới.
+backbone_lr: 0.001
 momentum: 0.9
 weight_decay: 0.0005
 lambda_ac: 1.0

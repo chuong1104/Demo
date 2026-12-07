@@ -43,6 +43,20 @@ def make_loader(rows, root, split, config, train=False, generator=None):
     )
 
 
+def make_optimizer(model, head, config):
+    if "backbone_lr" in config:
+        # Fine-tune toàn bộ backbone; projector/head mới học với LR riêng.
+        params = [
+            {"params": model.backbone.parameters(), "lr": config["backbone_lr"]},
+            {"params": list(model.projector.parameters()) + list(head.parameters()), "lr": config["lr"]},
+        ]
+    else:
+        # Giữ cấu trúc optimizer để resume checkpoint cũ có một param group.
+        params = list(model.parameters()) + list(head.parameters())
+    return torch.optim.SGD(params, lr=config["lr"], momentum=config["momentum"],
+                           weight_decay=config["weight_decay"])
+
+
 class AccessLog:
     """Ghi từ batch đã nhận ở tiến trình chính, không mất log do worker."""
     def __init__(self, state=None):
@@ -102,6 +116,10 @@ def train_task0(config, resume=None, smoke=False):
     for key in ["epochs", "batch_size", "lr", "gamma", "covariance_jitter", "ac_jitter", "ac_beta"]:
         if config[key] <= 0:
             raise ValueError(f"{key} phải dương")
+    if "backbone_lr" in config and config["backbone_lr"] <= 0:
+        raise ValueError("backbone_lr phải dương")
+    if config.get("backbone_weights") not in (None, "IMAGENET1K_V1"):
+        raise ValueError("backbone_weights phải là IMAGENET1K_V1 hoặc null")
     if config["batch_size"] < 2 or config["num_workers"] < 0 or config["lambda_ac"] < 0:
         raise ValueError("Batch >= 2, workers và lambda_ac >= 0")
     log_every = config.get("log_every", 5)
@@ -151,7 +169,13 @@ def train_task0(config, resume=None, smoke=False):
     report(f"workers={config['num_workers']} | AMP={config['amp'] and device.type == 'cuda'}", detail=True)
     report(f"Mỗi epoch: {len(train_loader)} batch train | {len(val_loader)} batch validation | "
            f"batch thực={train_loader.batch_size} | bỏ {len(train_rows) % train_loader.batch_size} ảnh cuối do drop_last", detail=True)
-    model, head = Representation().to(device), nn.Linear(64, 3).to(device)
+    pretrained = config.get("backbone_weights")
+    initialization = f"resume từ {resume}" if resume else (pretrained or "ngẫu nhiên")
+    report(f"ResNet-18 | khởi tạo: {initialization} | cập nhật toàn bộ backbone + projector/head")
+    if pretrained and not resume:
+        report("Nạp weights ImageNet; lần đầu cần tải về cache PyTorch…", status=True)
+    model = Representation(weights=None if resume else pretrained).to(device)
+    head = nn.Linear(64, 3).to(device)
     if channels_last:
         model.to(memory_format=torch.channels_last)
     report(f"Tăng tốc: channels_last={channels_last} | cudnn_benchmark={torch.backends.cudnn.benchmark} | "
@@ -160,8 +184,7 @@ def train_task0(config, resume=None, smoke=False):
     report(f"Metric train là trung bình từ đầu epoch; loss = CE + {config['lambda_ac']:g} × AC (AC có thể âm)", detail=True)
     report("Validation mỗi epoch dùng head CE; Gaussian được đánh giá sau khi chốt model", detail=True)
     params = list(model.parameters()) + list(head.parameters())
-    optimizer = torch.optim.SGD(params, lr=config["lr"], momentum=config["momentum"],
-                                weight_decay=config["weight_decay"])
+    optimizer = make_optimizer(model, head, config)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=config["epochs"])
     use_amp = config["amp"] and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
@@ -213,7 +236,11 @@ def train_task0(config, resume=None, smoke=False):
     report("[2/4] HUẤN LUYỆN BIỂU DIỄN | chọn checkpoint epoch cuối", detail=True)
     for epoch in range(start, config["epochs"]):
         begin = time.perf_counter()
-        report(f"Epoch {epoch + 1:02d}/{config['epochs']:02d} · lr {optimizer.param_groups[0]['lr']:.6g}")
+        learning_rates = f"lr {optimizer.param_groups[-1]['lr']:.6g}"
+        if "backbone_lr" in config:
+            learning_rates = (f"lr backbone {optimizer.param_groups[0]['lr']:.6g} | "
+                              f"projector/head {optimizer.param_groups[-1]['lr']:.6g}")
+        report(f"Epoch {epoch + 1:02d}/{config['epochs']:02d} · {learning_rates}")
         model.train()
         head.train()
         totals = Counter()
@@ -264,7 +291,8 @@ def train_task0(config, resume=None, smoke=False):
                "train_ac": totals["ac"] / totals["n"], "lambda_ac": config["lambda_ac"],
                "train_loss": (totals["ce"] + config["lambda_ac"] * totals["ac"]) / totals["n"],
                "train_accuracy": totals["correct"] / totals["n"], "validation": val,
-               "lr": optimizer.param_groups[0]["lr"], "seconds": time.perf_counter() - begin,
+               "lr": optimizer.param_groups[-1]["lr"],
+               "backbone_lr": optimizer.param_groups[0]["lr"], "seconds": time.perf_counter() - begin,
                "train_seconds": train_seconds, "data_wait_seconds": data_seconds,
                "train_images_per_second": totals["n"] / train_seconds,
                "peak_vram_mb": torch.cuda.max_memory_allocated() / 1024 ** 2 if device.type == "cuda" else 0}

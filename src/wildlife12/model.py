@@ -1,12 +1,15 @@
 import torch
 from torch import nn
-from torchvision.models import resnet18
+from torchvision.models import ResNet18_Weights, resnet18
 
 
 class Representation(nn.Module):
-    def __init__(self):
+    def __init__(self, weights=None):
         super().__init__()
-        self.backbone = resnet18(weights=None)
+        # Mặc định không tải weights: inference/resume nạp state_dict đầy đủ.
+        if isinstance(weights, str):
+            weights = ResNet18_Weights[weights]
+        self.backbone = resnet18(weights=weights)
         self.backbone.fc = nn.Identity()
         self.projector = nn.Linear(512, 64, bias=True)
 

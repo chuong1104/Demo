@@ -5,17 +5,17 @@ Tham chiếu chính: `Ke_hoach_demo_Wildlife12_EFCIL.md`, mục 2, 11.1, 14–16
 
 | Thành phần | Triển khai hiện tại | Cơ sở/trạng thái |
 |---|---|---|
-| Backbone/projector | ResNet-18 `weights=None`, affine 512→64 có bias | Theo kế hoạch |
+| Backbone/projector | Fine-tune toàn bộ ResNet-18 `IMAGENET1K_V1`, affine 512→64 có bias khởi tạo mới | Theo yêu cầu fine-tune; thay khởi tạo ngẫu nhiên của bản pilot cũ |
 | Head/CE | Linear 64→3, CE mặc định, không label smoothing | Lựa chọn demo; chưa đối chiếu chi tiết `criterions/ce.py` nguồn |
 | AC | `-mean(min(diag(cholesky(Cov(z)+jitter*I)), beta))` | Đã đọc hàm `loss_ac` trong AdaGauss; thêm jitter cho batch 16/32 |
 | Covariance AC | N−1, FP32, jitter 1e-4 | Biến thể ổn định số học của demo; làm thay đổi objective gốc |
 | Hệ số | lambda_ac=1, beta=1 | Khởi điểm pilot; cần đánh giá trên validation |
 | KD/distiller | Chưa dùng ở Task 0 | Không có teacher; chưa triển khai Task 1 |
-| Optimizer | SGD, momentum 0.9, lr 0.01, weight_decay 5e-4 | Cấu hình pilot Wildlife12 |
+| Optimizer | SGD, momentum 0.9, LR backbone 0.001; projector/head 0.01; weight_decay 5e-4 | Hai nhóm tham số đều được học; LR khởi điểm cần validation |
 | Schedule | Cosine theo epoch, 30 epoch, chọn epoch cuối | Cấu hình pilot; không phải lịch gốc AdaGauss |
 | Clip gradient | Norm tối đa 1 | Tương ứng cách train tham chiếu |
 | Augmentation | RandomResizedCrop 224 scale 0.7–1, horizontal flip | Lựa chọn demo; không rotation/pseudo classes |
-| Tiền xử lý xác định | Resize cạnh ngắn 256, center crop 224, ImageNet mean/std | Cùng stats, validation, test, predict; không dùng pretrained |
+| Tiền xử lý xác định | Resize cạnh ngắn 256, center crop 224, ImageNet mean/std | Cùng stats, validation, test, predict; phù hợp weights ImageNet đã chọn |
 | Stats | Batch merge moment FP64 CPU, covariance N−1; lưu FP32 | Theo mục 15.3; không lưu feature từng ảnh |
 | Gaussian | Shrinkage gamma·trace(Cov)/64, jitter, correlation, L2 feature/mean, Cholesky solve | Theo mục 15.4; covariance gốc giữ nguyên |
 | Ngưỡng | Quantile 0.95 min-distance validation hiện tại | Heuristic tùy chọn, chưa phải detector unknown đã kiểm chứng |
@@ -30,4 +30,4 @@ Tham chiếu chính: `Ke_hoach_demo_Wildlife12_EFCIL.md`, mục 2, 11.1, 14–16
 Nguồn đã đọc ngày 2026-12-07: [AdaGauss — ada_gauss.py](https://github.com/grypesc/AdaGauss/blob/master/src/approach/ada_gauss.py), các hàm `loss_ac` và `train_loop`.
 Chưa lấy được commit SHA nguồn; link `master` có thể thay đổi. Cần ghim commit và đối chiếu đầy đủ Stage I với mã nhóm/PDF trước khi gắn nhãn experiment chính thức.
 
-Tên run hiện tại là `task0_ce_ac_pilot`. Run kiểm tra chỉ CE có tên `ce_smoke`. Task 0 không có transport. Chưa có kết quả thực nghiệm, lockfile Colab hay benchmark T4/L4.
+Phương pháp mặc định hiện tại là `task0_ce_ac_imagenet_finetune_pilot`, thư mục run `task0_finetune_01`. Run kiểm tra chỉ CE có tên `ce_smoke`. Resume giữ nguyên cấu hình/trọng số checkpoint, không khởi tạo lại ImageNet; cấu hình cũ thiếu `backbone_lr` giữ optimizer một nhóm. Task 0 không có transport. Chưa có kết quả thực nghiệm, lockfile Colab hay benchmark T4/L4.

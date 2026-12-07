@@ -1,7 +1,7 @@
 # Wildlife12 — Task 0
 
 Bản đầu tiên để chạy trên **Colab Pro T4/L4**, dữ liệu nằm trên Google Drive.
-Task 0 học `0 zebra`, `1 wildebeest`, `2 giraffe` bằng ResNet-18 khởi tạo ngẫu nhiên → affine 512→64 → head 3 lớp.
+Task 0 học `0 zebra`, `1 wildebeest`, `2 giraffe` bằng cách fine-tune toàn bộ ResNet-18 pretrained ImageNet `IMAGENET1K_V1` → affine 512→64 → head 3 lớp. Backbone được cập nhật bằng gradient; projector/head được khởi tạo mới.
 Sau train, dùng thống kê Gaussian và khoảng cách Mahalanobis để nhận diện ảnh.
 
 ## Chạy trên Colab
@@ -145,6 +145,10 @@ python -m wildlife12.cli video --checkpoint /path/to/checkpoint.pt --input /path
 ```
 
 ## Cấu hình và đầu ra
+
+Mặc định `backbone_weights: IMAGENET1K_V1`, `backbone_lr: 0.001`, `lr: 0.01` cho projector/head. SGD và cosine scheduler cập nhật cả hai nhóm; không đóng băng backbone. Lần train mới đầu tiên cần tải weights từ [Torchvision ResNet-18](https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.resnet18.html) vào cache PyTorch. Khi resume, evaluate, predict hoặc demo video, code nạp toàn bộ trọng số từ checkpoint và không tải lại ImageNet. Cấu hình khởi điểm này cần được đánh giá bằng validation.
+
+Các run cũ dùng `weights=None` đã train từ khởi tạo ngẫu nhiên. Để chuyển sang fine-tune ImageNet, cập nhật code, dùng `RUN_NAME='task0_finetune_01'` (hoặc tên mới chưa có), chạy lại ô thiết lập/cấu hình rồi train; không resume run cũ để đổi phương pháp. Notebook đọc hai trường mới từ `configs/task0.yaml` và ghi vào `task0_colab.yaml`. Muốn tiếp tục run cũ, dùng nguyên `resolved_config.json` và `resume.pt` cũ; config không có `backbone_lr` giữ optimizer một nhóm để tương thích. Checkpoint cũ vẫn dùng được cho nhận diện/video.
 
 `configs/task0.yaml` là **pilot**, chưa phải cấu hình tái lập paper hay kết quả báo cáo. CLI mặc định dùng batch 16. Notebook tự nhận GPU/RAM/CPU đang kết nối, chọn cấu hình tăng tốc và ghi vào `task0_colab.yaml`, không có ô chọn phần cứng hoặc batch:
 

@@ -14,6 +14,23 @@ from wildlife12.model import Representation, anti_collapse
 
 
 class CoreTests(unittest.TestCase):
+    def test_bad_image_error_identifies_sample_with_or_without_ram_cache(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "broken.jpg"
+            path.write_bytes(b"not an image")
+            row = {"relative_path": path.name, "sample_id": "bad-sample",
+                   "class_id": 0, "split": "train"}
+            for cache in (False, True):
+                with self.subTest(cache_images=cache):
+                    dataset = TaskDataset([row], folder, "train", cache_images=cache)
+                    with self.assertRaisesRegex(ValueError, "Không đọc được ảnh") as error:
+                        dataset[0]
+                    message = str(error.exception)
+                    self.assertIn(str(path), message)
+                    self.assertIn("bad-sample", message)
+                    self.assertIn("split=train", message)
+                    self.assertIn("check-images", message)
+
     def test_cached_images_match_disk_and_smoke_supports_large_batch(self):
         from wildlife12.train import make_loader
 

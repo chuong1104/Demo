@@ -2,6 +2,8 @@ import hashlib
 import io
 import random
 import shutil
+import tempfile
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -16,6 +18,7 @@ from wildlife12.training_log import format_progress
 
 MEAN = [0.485, 0.456, 0.406]
 STD = [0.229, 0.224, 0.225]
+_STAGE_PROGRESS_SECONDS = 2
 
 
 def task_rows(rows, split, smoke=False):
@@ -49,22 +52,104 @@ def image_path(root, relative):
     return path
 
 
+def _image_context(row, path):
+    return (f"{path} | sample_id={row.get('sample_id', row['relative_path'])} | "
+            f"split={row.get('split', '?')}")
+
+
+def _load_rgb(source, row, path):
+    try:
+        with Image.open(source) as im:
+            image = ImageOps.exif_transpose(im).convert("RGB")
+            image.load()
+        return image
+    except (OSError, ValueError, SyntaxError) as exc:
+        raise ValueError(
+            f"Không đọc được ảnh: {_image_context(row, path)}; "
+            f"{type(exc).__name__}: {exc}. "
+            "Chạy check-images --config <config.yaml> để kiểm tra nguồn/cache; "
+            "không tự bỏ qua mẫu lỗi."
+        ) from exc
+
+
+def _verify_image(path, row, display_path=None):
+    display_path = display_path or path
+    content = path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != row["sha256"]:
+        raise ValueError(f"Ảnh không khớp SHA-256: {_image_context(row, display_path)}")
+    _load_rgb(io.BytesIO(content), row, display_path)
+
+
+def _copy_image(source, target, row, verify_images):
+    # Chỉ công bố cache sau khi copy và kiểm tra (nếu bật) thành công.
+    with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".part", delete=False) as f:
+        temp = Path(f.name)
+    try:
+        shutil.copyfile(source, temp)
+        if verify_images:
+            _verify_image(temp, row, display_path=source)
+        temp.replace(target)
+    except (OSError, ValueError, SyntaxError) as exc:
+        error_type = OSError if isinstance(exc, OSError) else ValueError
+        raise error_type(
+            f"Không tạo được cache từ ảnh nguồn: {_image_context(row, source)}; "
+            f"cache={target}. {exc}. Kiểm tra/khôi phục ảnh nguồn đúng manifest."
+        ) from exc
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def stage_images(rows, root, destination, progress=None, verify_images=True):
     """Copy ảnh được cấp; tùy chọn kiểm tra SHA và giải mã trước khi train."""
+    if not rows:
+        return
     begin = time.perf_counter()
-    for index, row in enumerate(rows, 1):
-        source = image_path(root, row["relative_path"])
-        target = image_path(destination, row["relative_path"])
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.exists():
-            shutil.copy2(source, target)
-        if verify_images:
-            if hashlib.sha256(target.read_bytes()).hexdigest() != row["sha256"]:
-                raise ValueError(f"Ảnh không khớp SHA-256: {target}; kiểm tra/xóa bản cache này")
-            with Image.open(target) as im:
-                ImageOps.exif_transpose(im).convert("RGB").load()
-        if progress and (index == 1 or index % 200 == 0 or index == len(rows)):
-            progress(format_progress("Copy ảnh", index, len(rows), time.perf_counter() - begin, unit="ảnh"))
+    # Snapshot bất biến: chỉ luồng copy ghi, luồng báo tiến độ chỉ đọc.
+    state = (0, f"Chuẩn bị: {rows[0]['relative_path']}")
+    stopped = threading.Event()
+
+    def emit():
+        completed, detail = state
+        progress(format_progress("Copy ảnh", completed, len(rows),
+                                 time.perf_counter() - begin, detail, unit="ảnh"))
+
+    def heartbeat():
+        # Vẫn cập nhật nếu một lần đọc Drive/resolve/copy bị chậm.
+        while not stopped.wait(_STAGE_PROGRESS_SECONDS):
+            emit()
+
+    reporter = None
+    if progress:
+        emit()
+        reporter = threading.Thread(target=heartbeat, daemon=True)
+        reporter.start()
+    try:
+        for index, row in enumerate(rows, 1):
+            state = (index - 1, f"Cache local: {row['relative_path']}")
+            target = image_path(destination, row["relative_path"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.exists():
+                state = (index - 1, f"Đường dẫn nguồn: {row['relative_path']}")
+                source = image_path(root, row["relative_path"])
+                state = (index - 1, f"Đọc nguồn → local: {source}")
+                _copy_image(source, target, row, verify_images)
+            elif verify_images:
+                state = (index - 1, f"Kiểm tra SHA/giải mã: {target}")
+                try:
+                    _verify_image(target, row)
+                except (OSError, ValueError, SyntaxError):
+                    source = image_path(root, row["relative_path"])
+                    state = (index - 1, f"Cache lỗi; copy và kiểm tra lại nguồn: {source}")
+                    if progress:
+                        emit()
+                    _copy_image(source, target, row, verify_images=True)
+            state = (index, f"Đã xử lý: {row['relative_path']}")
+    finally:
+        stopped.set()
+        if reporter:
+            reporter.join()
+    if progress:
+        emit()
 
 
 def make_transform(train=False):
@@ -98,10 +183,9 @@ class TaskDataset(Dataset):
         row = self.rows[index]
         if row["class_id"] not in [0, 1, 2]:
             raise ValueError("Lớp ngoài Task 0")
-        source = (io.BytesIO(self.cached_images[index]) if self.cached_images is not None
-                  else image_path(self.root, row["relative_path"]))
-        with Image.open(source) as im:
-            image = self.transform(ImageOps.exif_transpose(im).convert("RGB"))
+        path = image_path(self.root, row["relative_path"])
+        source = io.BytesIO(self.cached_images[index]) if self.cached_images is not None else path
+        image = self.transform(_load_rgb(source, row, path))
         return image, row["class_id"], row["sample_id"]
 
 

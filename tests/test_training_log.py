@@ -42,6 +42,14 @@ class TrainingLogTests(unittest.TestCase):
         self.assertIn("acc 75.00%", line)
         self.assertEqual(duration(3661), "01:01:01")
 
+    def test_initial_copy_progress_has_unknown_eta_and_html_bar(self):
+        line = format_progress("Copy ảnh", 0, 4326, 2, "Đọc nguồn: image.jpg", unit="ảnh")
+        phase, content = progress_content(line)
+        self.assertEqual(phase, "Copy ảnh")
+        self.assertIn("ETA --:--", content["text/html"])
+        self.assertIn('value="0" max="4326"', content["text/html"])
+        self.assertIn("image.jpg", content["text/html"])
+
     def test_details_stay_in_file_and_status_updates_are_streamed(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "training.log"

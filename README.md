@@ -80,6 +80,17 @@ Trainer đọc `splits_v1/dataset.csv`, lọc train/validation của lớp 0–2
 Theo thống kê bạn cung cấp: 17.639 ảnh, gồm 14.109 train, 1.762 validation, 1.768 test; code đếm số thực tế từ CSV mỗi lần chạy.
 `audit` kiểm tra metadata CSV. Mặc định `verify_images: false` để bỏ tính lại SHA-256 và bỏ giải mã kiểm tra toàn bộ ảnh trước train; stage chỉ copy ảnh chưa có về local, ảnh được giải mã khi Dataset đọc batch. Vì vậy ảnh lỗi có thể chỉ được phát hiện khi train gặp ảnh đó.
 Muốn kiểm tra lại nội dung ảnh, bật `VERIFY_IMAGES=True` trong notebook hoặc `verify_images: true` trong YAML. Kiểm tra nhãn/task, đường dẫn, nhóm/hash đã ghi trong CSV vẫn được giữ vì không cần đọc nội dung từng ảnh. Hash manifest và checkpoint vẫn được dùng để kiểm tra resume/lưu Drive.
+
+Nếu train báo `PIL.UnidentifiedImageError` với `BytesIO`, PIL không giải mã được một ảnh trong cache RAM. Cập nhật code rồi chạy ô sau trước khi train lại:
+
+```python
+run_cli('check-images', '--config', CONFIG_PATH)
+```
+
+Lệnh này luôn kiểm tra SHA-256 và giải mã toàn bộ ảnh train/validation Task 0, kể cả khi `verify_images: false`; không đọc ảnh test hoặc thay đổi cấu hình/run. Cache local lỗi được copy lại từ nguồn và chỉ thay thế khi bản mới vượt qua kiểm tra. Nếu nguồn cũng lỗi hoặc khác SHA trong manifest, lệnh dừng với đường dẫn nguồn và sample ID để khôi phục đúng ảnh; không bỏ mẫu hoặc tự sửa manifest. Kiểm tra dừng ở lỗi đầu tiên, nên chạy lại sau khi sửa nguồn. Dataset cũng báo đường dẫn và sample ID khi đọc lỗi, kể cả khi dùng RAM cache. Sau khi kiểm tra thành công, gọi train mới để tạo lại cache RAM. Nếu lần chạy dừng ở epoch 1 và chưa có `resume.pt`, đổi `RUN_NAME`, chạy lại ô thiết lập/cấu hình rồi train từ đầu.
+
+Nếu dừng lâu ở **Copy ảnh**: đây là bước đọc nguồn sang local, chưa chạy GPU. Code cập nhật mỗi 2 giây kể cả khi một thao tác đọc bị chậm, kèm đường dẫn và bước đang xử lý. Số đếm là ảnh đã xử lý xong; nếu số đếm giữ nguyên nhưng thời gian tăng thì thao tác hiện tại chưa xong. ETA chưa có khi chưa xong ảnh nào, và còn dao động lúc mới bắt đầu. Cảnh báo thiếu `group_id` không chặn copy. Bản cũ chỉ báo ảnh đầu rồi mỗi 200 ảnh nên dễ trông như bị đơ; cần cập nhật code trong Colab theo hướng dẫn phía trên. Bản mới copy nội dung vào file tạm rồi đổi tên khi hoàn tất, tránh dùng nhầm cache đang copy dở, và không truy cập đường dẫn nguồn nếu đã có cache local. Nếu đã ngắt lần chạy bằng bản cũ, dùng `RUN_NAME` mới để tránh tái sử dụng cache có thể bị dở; giữ lại thư mục run cũ để kiểm tra.
+
 Chưa có rà pHash tự động hoặc tự động đọc `manifest.jsonl`/kết quả review. Cần duyệt ảnh gần trùng và bổ sung `group_id` trước lần chạy báo cáo nếu muốn xác nhận chia theo nhóm. Chưa có dữ liệu thực trong repository.
 
 ## Cấu trúc code

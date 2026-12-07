@@ -12,7 +12,7 @@ def progress_content(message):
     """Native notebook bar; keep text as a fallback for non-HTML viewers."""
     match = re.fullmatch(
         r"(.+?)\s+\[[#-]+\]\s+(\d+)/(\d+)\s+(.+?)\s+\(\s*\d+%\)"
-        r" \| ([\d:]+) < ([\d:]+)(?: \| (.*))?", message)
+        r" \| ([\d:]+) < ([\d:-]+)(?: \| (.*))?", message)
     if not match:
         return message, {"text/plain": message}
     phase, step, total, unit, elapsed, eta, metrics = match.groups()

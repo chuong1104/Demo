@@ -19,9 +19,9 @@ def format_progress(phase, step, total, elapsed, metrics="", unit="batch"):
     fraction = step / total
     filled = int(12 * fraction)
     bar = "#" * filled + "-" * (12 - filled)
-    eta = elapsed / step * (total - step)
+    eta = duration(elapsed / step * (total - step)) if step else "--:--"
     line = (f"{phase:<10} [{bar}] {step:>4}/{total} {unit} ({fraction:>4.0%})"
-            f" | {duration(elapsed)} < {duration(eta)}")
+            f" | {duration(elapsed)} < {eta}")
     return f"{line} | {metrics}" if metrics else line
 
 

@@ -82,6 +82,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     audit = commands.add_parser("audit", help="Kiểm tra schema, nhóm và hash trong manifest")
     audit.add_argument("--manifest", required=True)
+    check = commands.add_parser("check-images", help="Kiểm tra SHA/giải mã ảnh train/validation T0, sửa cache lỗi")
+    check.add_argument("--config", default="configs/task0.yaml")
     train = commands.add_parser("train", help="Train Task 0, chưa mở ảnh test")
     train.add_argument("--config", default="configs/task0.yaml")
     train.add_argument("--resume")
@@ -100,6 +102,14 @@ def main():
     args = parser.parse_args()
     if args.command == "audit":
         print(json.dumps(summary(read_manifest(args.manifest)), ensure_ascii=False, indent=2))
+    elif args.command == "check-images":
+        with open(args.config, encoding="utf-8") as f:
+            config = yaml.safe_load(f)
+        rows = read_manifest(Path(config["data_root"]) / config["manifest"])
+        selected = task_rows(rows, "train") + task_rows(rows, "validation")
+        stage_images(selected, config["data_root"], config["stage_dir"],
+                     progress=lambda message: print(message, flush=True), verify_images=True)
+        print(f"Đã kiểm tra {len(selected)} ảnh train/validation Task 0.")
     elif args.command == "train":
         with open(args.config, encoding="utf-8") as f:
             config = yaml.safe_load(f)

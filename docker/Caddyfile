@@ -1,4 +1,0 @@
-demo.ten-mien-cua-ban.vn {
-    reverse_proxy efcil-app:8000
-}
-

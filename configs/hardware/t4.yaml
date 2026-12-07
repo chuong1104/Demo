@@ -1,8 +1,0 @@
-hardware:
-  name: t4
-  precision: fp16
-  tf32: false
-  train_batch_size: 64
-  adv_batch_size: 128
-  num_workers: 2
-

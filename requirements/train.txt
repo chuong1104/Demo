@@ -1,7 +1,0 @@
--r base.txt
-tensorboard>=2.15
-pandas>=2.1
-matplotlib>=3.8
-scikit-learn>=1.4
-onnx>=1.15
-

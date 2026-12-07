@@ -18,6 +18,7 @@ REPO_URL = 'https://github.com/chuong1104/Demo.git'
 ```
 
 Ô thiết lập clone repository vào `/content/Demo`; nếu đã clone thì chạy `git pull --ff-only`. Repository cần có `pyproject.toml`, `src/`, `configs/`, `tests/` ở thư mục gốc. Đẩy các thay đổi code lên GitHub trước khi chạy notebook trên Colab.
+Notebook thêm `/content/Demo/src` vào `sys.path` của kernel và `PYTHONPATH` cho tiến trình CLI/test, nên import package hoạt động ngay trong phiên hiện tại. Nếu gặp `ModuleNotFoundError: wildlife12`, chạy lại ô GitHub và ô cấu hình của notebook cập nhật; ô cấu hình sẽ báo rõ nếu repository chưa có `performance.py`.
 Nếu cập nhật code trong cùng phiên, chạy lại ô cài đặt; nếu đã import package trong Python của notebook, khởi động lại phiên để tránh giữ module cũ trong bộ nhớ.
 Repo public không cần đăng nhập; repo private cần xác thực Git riêng, không ghi token vào URL hoặc notebook. Dữ liệu vẫn ở `MyDrive/Wildlife12`, checkpoint vẫn ở `MyDrive/Wildlife12_runs`; không đưa dataset/checkpoint lên GitHub. Notebook không còn luồng tải ZIP hoặc tìm thư mục code trên Drive.
 

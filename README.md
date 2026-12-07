@@ -61,7 +61,8 @@ Khi thiếu `group_id`, loader dùng SHA-256 làm nhóm ảnh trùng byte và ph
 
 Trainer đọc `splits_v1/dataset.csv`, lọc train/validation của lớp 0–2 (`task_id=0`). Evaluator lọc test T0 riêng sau khi có checkpoint hoàn tất. Không cần ghép thêm các CSV trong `tasks/task_0/`, không chia lại hoặc cắt xuống 1.300 ảnh/lớp.
 Theo thống kê bạn cung cấp: 17.639 ảnh, gồm 14.109 train, 1.762 validation, 1.768 test; code đếm số thực tế từ CSV mỗi lần chạy.
-Các đường dẫn sai hoặc ảnh lỗi sẽ dừng sớm. `audit` kiểm tra metadata; lúc stage kiểm tra thêm hash thật và giải mã ảnh được phép đọc.
+`audit` kiểm tra metadata CSV. Mặc định `verify_images: false` để bỏ tính lại SHA-256 và bỏ giải mã kiểm tra toàn bộ ảnh trước train; stage chỉ copy ảnh chưa có về local, ảnh được giải mã khi Dataset đọc batch. Vì vậy ảnh lỗi có thể chỉ được phát hiện khi train gặp ảnh đó.
+Muốn kiểm tra lại nội dung ảnh, bật `VERIFY_IMAGES=True` trong notebook hoặc `verify_images: true` trong YAML. Kiểm tra nhãn/task, đường dẫn, nhóm/hash đã ghi trong CSV vẫn được giữ vì không cần đọc nội dung từng ảnh. Hash manifest và checkpoint vẫn được dùng để kiểm tra resume/lưu Drive.
 Chưa có rà pHash tự động hoặc tự động đọc `manifest.jsonl`/kết quả review. Cần duyệt ảnh gần trùng và bổ sung `group_id` trước lần chạy báo cáo nếu muốn xác nhận chia theo nhóm. Chưa có dữ liệu thực trong repository.
 
 ## Cấu trúc code
@@ -99,17 +100,31 @@ Chạy smoke bằng notebook trước. `--smoke` dùng CE, một epoch, chọn n
 
 ## Cấu hình và đầu ra
 
-`configs/task0.yaml` là **pilot**, chưa phải cấu hình tái lập paper hay kết quả báo cáo. Bắt đầu batch 16 trên T4; thử 32 trên L4 nếu đủ VRAM. Epoch 30 và LR 0.01 là giá trị để thử bằng train/validation, chưa được đo trên dataset này.
+`configs/task0.yaml` là **pilot**, chưa phải cấu hình tái lập paper hay kết quả báo cáo. CLI mặc định dùng batch 16. Notebook có lựa chọn `HARDWARE` và tự ghi cấu hình tăng tốc vào `task0_colab.yaml`:
+
+| Lựa chọn | Batch khởi điểm | DataLoader | Cache ảnh nén trên RAM |
+|---|---:|---|---|
+| `auto` | Theo GPU thực tế | Tối đa 4 worker, không vượt số CPU | Bật khi RAM hệ thống ≥20 GiB |
+| `t4_high_ram` | 64 | Prefetch 2 batch/worker, giữ worker train giữa các epoch | Giới hạn 2.048 MiB cho mỗi Dataset |
+| `l4` | 128 | Như trên | Bật khi RAM hệ thống ≥20 GiB |
+
+Chọn T4 + High RAM hoặc L4 trong cài đặt runtime Colab trước; biến `HARDWARE` chỉ chọn cấu hình code, không đổi phần cứng Colab. RAM mở rộng giúp cache/nạp dữ liệu, không tăng VRAM của T4. Nếu thiếu RAM, code tắt cache; nếu Dataset vượt giới hạn cache, code đọc ảnh từ local SSD. Cache chỉ giữ byte ảnh gốc, augmentation vẫn sinh mới mỗi lần đọc.
+`BATCH_SIZE=0` dùng batch của profile. Nếu CUDA OOM, thử `BATCH_SIZE=32` trên T4 hoặc `64` trên L4 trước khi train lại với RUN_NAME mới. Smoke tự giảm batch xuống số ảnh thực tế nếu cần.
+
+Các profile bật AMP FP16, channels-last cho model/ảnh train, cuDNN benchmark, copy GPU non-blocking và gom metric trên GPU đến lúc in log. Các lựa chọn này tham khảo [hướng dẫn tối ưu PyTorch](https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html). Không thay LR hoặc số epoch tự động; đổi batch làm thay đổi số bước optimizer/epoch, BatchNorm và ước lượng AC, vì vậy cần xem lại validation. Epoch 30 và LR 0.01 vẫn là giá trị pilot.
+Log JSON mỗi epoch có `train_images_per_second`, `train_seconds`, `data_wait_seconds` để đo trên GPU thực được cấp. `data_wait_seconds` đo thời gian tiến trình train đợi DataLoader; chưa phải thời gian decode tổng của các worker. Epoch đầu có chi phí khởi động/cache/cuDNN nên so sánh tốc độ các epoch tiếp theo. Chưa có benchmark để cam kết mức tăng tốc T4/L4.
 AMP chỉ bật trên CUDA; covariance/Cholesky tính FP32, thống kê cộng gộp FP64 trên CPU. Không dùng `torch.compile`, framework trainer hoặc dịch vụ ngoài.
 
 Run lưu `resume.pt`, `checkpoint.pt`, cấu hình, môi trường, hash manifest, log loss/accuracy/thời gian/VRAM, log lượt đọc thực, metric validation và `COMPLETE.json`.
 Log hiển thị trực tiếp trên Colab và lưu vào `training.log`: tiến độ copy/kiểm tra ảnh, thiết bị, epoch, batch, loss tổng, CE, AC, accuracy, tốc độ ảnh/giây, thời gian còn lại của lượt train và VRAM cực đại. Các metric batch là trung bình từ đầu epoch; AC có thể âm theo công thức loss. Validation ghi CE và accuracy của head; accuracy Gaussian được ghi khi chốt model.
 Đặt `log_every: 20` trong cấu hình để in mỗi 20 batch; batch đầu/cuối luôn được in. `train_log.jsonl` giữ metric từng epoch, có thêm `train_loss`; trường `seconds` đo train + validation, chưa gồm lưu checkpoint/đồng bộ Drive. Hai file log được đồng bộ về thư mục run trên Drive sau mỗi epoch.
+Notebook dùng Python `-u` và `Popen` để đọc stdout/stderr từng dòng rồi in với `flush=True`, cho log xuất hiện ngay trong ô đang train. Khi cập nhật notebook cũ, cần chạy lại ô định nghĩa `run_cli` trước khi gọi train. Đặt `log_every: 1` nếu muốn xem mỗi batch.
 Thống kê gồm count, mean backbone 512, mean chiếu 64, covariance gốc 64×64; không lưu embedding từng ảnh trong checkpoint.
 Chọn **epoch cuối**. Accuracy validation theo head được ghi mỗi epoch; accuracy Gaussian được tính khi chốt model.
 Ngưỡng tùy chọn là phân vị 95% khoảng cách validation; đây là heuristic, chưa chứng minh nhận biết lớp lạ.
 
-Checkpoint và log được copy về Drive sau mỗi epoch, kiểm tra SHA-256 ở đích. Khi mất phiên, copy các file run từ Drive về đúng `output_dir` cũ trong notebook rồi resume với nguyên config. Không resume run đã có `COMPLETE.json`.
+Checkpoint và log được copy về Drive sau mỗi epoch, kiểm tra SHA-256 ở đích. Khi mất phiên, copy các file run từ Drive về đúng `output_dir` cũ trong notebook rồi resume với nguyên config. Không resume run đã có `COMPLETE.json`. Khi đổi profile/batch cho thí nghiệm mới, dùng RUN_NAME mới.
+Profile tăng tốc giữ worker train qua các epoch và bật cuDNN benchmark. Resume khôi phục model/optimizer/scheduler/RNG chính, nhưng không khôi phục RNG bên trong worker đang chạy; augmentation và kết quả số có thể khác run liên tục. Nếu cần so sánh tái lập nghiêm ngặt, tắt `persistent_workers` và `cudnn_benchmark` trước khi bắt đầu run mới.
 Ổ `/content` là tạm. Lỗi đồng bộ sẽ dừng và giữ bản local để xử lý; hãy kiểm tra thông báo “Đã kiểm tra và lưu”.
 
 Đánh giá test là lệnh riêng, lưu accuracy tổng/từng lớp, confusion, predictions và tỷ lệ từ chối nhầm của ngưỡng đã khóa. Không chọn hyperparameter bằng test.

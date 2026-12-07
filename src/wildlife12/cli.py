@@ -43,7 +43,7 @@ def evaluate(checkpoint, data_root, output_dir):
         raise ValueError("Split test khác split đã train")
     rows = task_rows(read_manifest(manifest), "test")
     stage = output / "staged_test"
-    stage_images(rows, data_root, stage)
+    stage_images(rows, data_root, stage, verify_images=config.get("verify_images", False))
     loader = make_loader(rows, stage, "test", config)
     access = AccessLog()
     confusion = torch.zeros(3, 3, dtype=torch.long)

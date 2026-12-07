@@ -22,6 +22,10 @@ Tham chiếu chính: `Ke_hoach_demo_Wildlife12_EFCIL.md`, mục 2, 11.1, 14–16
 | Resume | Cuối epoch: model/head, SGD, cosine, scaler, RNG, DataLoader generator | Không hỗ trợ giữa epoch; giữ nguyên config |
 | CSV trên Drive | `path → relative_path`, `task_id → introduced_task`; ID mẫu mặc định là path | Đọc trực tiếp dataset.csv tại `/content/drive/MyDrive/Wildlife12/splits_v1/`; giữ split và số ảnh hiện có |
 | Nhóm dữ liệu | Giữ group_id nếu có, nếu thiếu dùng SHA-256 kèm cảnh báo | Chỉ xác minh trùng byte khi thiếu nhóm; chưa kết luận không rò rỉ pHash/quan sát |
+| Profile Colab | T4 high RAM: batch 64; L4: batch 128; số worker ≤4 và ≤CPU | Giá trị khởi điểm, chưa benchmark; batch ảnh hưởng số bước optimizer và AC, cần validation |
+| Tăng tốc | AMP FP16, channels-last, cuDNN benchmark, prefetch, persistent worker train, non-blocking transfer, metric GPU | Matmul AC/covariance không bật TF32; stats vẫn tích lũy FP64 CPU |
+| Cache RAM | Byte ảnh nén của từng Dataset đang dùng, tối đa 2.048 MiB/Dataset khi RAM ≥20 GiB | Chỉ Task 0 được cấp; giải phóng loader train trước stats; không lưu cache vào checkpoint |
+| Resume profile nhanh | Giữ trạng thái học và RNG tiến trình chính; không giữ RNG worker đang sống | Không cam kết trùng từng bit với run liên tục; tắt persistent_workers/cuDNN benchmark khi cần |
 
 Nguồn đã đọc ngày 2026-12-07: [AdaGauss — ada_gauss.py](https://github.com/grypesc/AdaGauss/blob/master/src/approach/ada_gauss.py), các hàm `loss_ac` và `train_loop`.
 Chưa lấy được commit SHA nguồn; link `master` có thể thay đổi. Cần ghim commit và đối chiếu đầy đủ Stage I với mã nhóm/PDF trước khi gắn nhãn experiment chính thức.

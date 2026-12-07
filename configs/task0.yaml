@@ -5,12 +5,21 @@ data_root: /content/drive/MyDrive/Wildlife12
 # CSV thực tế: path,label,class_id,task_id,split,sha256,width,height.
 # Đọc split đã có; lọc Task 0 từ dataset.csv, không chia lại dữ liệu.
 manifest: splits_v1/dataset.csv
+# Bỏ tính SHA từng ảnh và giải mã kiểm tra trước train; Dataset giải mã khi đọc batch.
+verify_images: false
 output_dir: /content/wildlife12_runtime/runs/task0_pilot
 persist_dir: /content/drive/MyDrive/Wildlife12_runs/task0_pilot
 stage_dir: /content/wildlife12_runtime/data/task0_pilot
 epochs: 30
 batch_size: 16
 num_workers: 2
+# Notebook ghi đè bằng profile T4/L4. CLI vẫn dùng cấu hình cơ bản này.
+prefetch_factor: 2
+persistent_workers: false
+cache_images: false
+cache_max_mb: 2048
+channels_last: false
+cudnn_benchmark: false
 # In tiến độ sau mỗi 20 batch và batch đầu/cuối của epoch.
 log_every: 20
 lr: 0.01

@@ -33,11 +33,18 @@ def seed_worker(worker_id):
 
 
 def make_loader(rows, root, split, config, train=False, generator=None):
+    options = {}
+    if config["num_workers"] > 0:
+        options["prefetch_factor"] = config.get("prefetch_factor", 2)
+        # Chỉ giữ worker của train qua các epoch để giới hạn RAM/process.
+        options["persistent_workers"] = train and config.get("persistent_workers", False)
     return DataLoader(
-        TaskDataset(rows, root, split, train), batch_size=config["batch_size"],
+        TaskDataset(rows, root, split, train, config.get("cache_images", False),
+                    config.get("cache_max_mb", 2048)),
+        batch_size=min(config["batch_size"], len(rows)),
         shuffle=train, num_workers=config["num_workers"], pin_memory=torch.cuda.is_available(),
         # AC cần batch >= 2; stats/validation/test luôn đọc đủ.
-        drop_last=train, worker_init_fn=seed_worker, generator=generator,
+        drop_last=train, worker_init_fn=seed_worker, generator=generator, **options,
     )
 
 
@@ -64,7 +71,7 @@ def validate(model, head, loader, device, access, progress=None, log_every=20):
     total, correct, loss = 0, 0, 0.0
     for step, (images, labels, ids) in enumerate(loader, 1):
         access("validation", labels, ids)
-        images, labels = images.to(device), labels.to(device)
+        images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
         _, z = model(images)
         logits = head(z)
         loss += F.cross_entropy(logits, labels, reduction="sum").item()
@@ -107,14 +114,20 @@ def train_task0(config, resume=None, smoke=False):
     split_hash = sha256(manifest)
     print(json.dumps(summary(train_rows + val_rows), indent=2), flush=True)
     report(f"Dữ liệu: train={len(train_rows)} | validation={len(val_rows)} | chưa đọc test")
-    report(f"Stage ảnh và kiểm tra SHA-256: {config['stage_dir']}")
-    stage_images(train_rows + val_rows, config["data_root"], config["stage_dir"], progress=report)
+    verify_images = config.get("verify_images", False)
+    report(f"Stage ảnh: {config['stage_dir']} | kiểm tra SHA/giải mã trước train={verify_images}")
+    stage_images(train_rows + val_rows, config["data_root"], config["stage_dir"],
+                 progress=report, verify_images=verify_images)
     random.seed(config["seed"])
     np.random.seed(config["seed"])
     torch.manual_seed(config["seed"])
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(config["seed"])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    channels_last = config.get("channels_last", False) and device.type == "cuda"
+    torch.backends.cudnn.benchmark = config.get("cudnn_benchmark", False) and device.type == "cuda"
+    # AC/covariance vẫn dùng FP32 đầy đủ, không bật TF32 cho matmul.
+    torch.backends.cuda.matmul.allow_tf32 = False
     generator = torch.Generator().manual_seed(config["seed"])
     train_loader = make_loader(train_rows, config["stage_dir"], "train", config, True, generator)
     val_loader = make_loader(val_rows, config["stage_dir"], "validation", config)
@@ -124,8 +137,12 @@ def train_task0(config, resume=None, smoke=False):
     report(f"Thiết bị: {gpu_name} | batch={config['batch_size']} | "
            f"workers={config['num_workers']} | AMP={config['amp'] and device.type == 'cuda'}")
     report(f"Mỗi epoch: {len(train_loader)} batch train | {len(val_loader)} batch validation | "
-           f"bỏ {len(train_rows) % config['batch_size']} ảnh cuối do drop_last")
+           f"batch thực={train_loader.batch_size} | bỏ {len(train_rows) % train_loader.batch_size} ảnh cuối do drop_last")
     model, head = Representation().to(device), nn.Linear(64, 3).to(device)
+    if channels_last:
+        model.to(memory_format=torch.channels_last)
+    report(f"Tăng tốc: channels_last={channels_last} | cudnn_benchmark={torch.backends.cudnn.benchmark} | "
+           f"prefetch={config.get('prefetch_factor', 2)} | persistent_workers={train_loader.persistent_workers}")
     params = list(model.parameters()) + list(head.parameters())
     optimizer = torch.optim.SGD(params, lr=config["lr"], momentum=config["momentum"],
                                 weight_decay=config["weight_decay"])
@@ -156,6 +173,8 @@ def train_task0(config, resume=None, smoke=False):
         generator.set_state(state["loader_rng"])
         access = AccessLog(state["access"])
         report(f"Resume: {resume} | đã xong {start} epoch | tiếp tục epoch {start + 1}")
+        if train_loader.persistent_workers:
+            report("Worker được tạo lại khi resume; RNG augmentation trong worker không được khôi phục")
         # Loại dòng log của epoch chưa có trong resume nếu ngắt giữa hai lần ghi.
         log_path = output / "train_log.jsonl"
         log_path.write_text("".join(json.dumps(r) + "\n" for r in state["history"]), encoding="utf-8")
@@ -167,7 +186,9 @@ def train_task0(config, resume=None, smoke=False):
     environment = {"python": platform.python_version(), "torch": torch.__version__,
                    "torchvision": torchvision.__version__, "cuda": torch.version.cuda,
                    "device": torch.cuda.get_device_name() if device.type == "cuda" else "cpu",
-                   "commit": commit, "deterministic_algorithms": False}
+                   "commit": commit, "deterministic_algorithms": False,
+                   "channels_last": channels_last, "cudnn_benchmark": torch.backends.cudnn.benchmark,
+                   "worker_rng_restored": False}
     write_json(output / "resolved_config.json", config)
     write_json(output / "environment.json", environment)
     write_json(output / "dataset_snapshot.json", {"split_hash": split_hash, "classes": CLASSES,
@@ -179,11 +200,17 @@ def train_task0(config, resume=None, smoke=False):
         model.train()
         head.train()
         totals = Counter()
+        metric_sums = torch.zeros(3, device=device)
+        data_seconds = 0.0
+        previous_batch_end = time.perf_counter()
         if device.type == "cuda":
             torch.cuda.reset_peak_memory_stats()
         for step, (images, labels, ids) in enumerate(train_loader, 1):
+            data_seconds += time.perf_counter() - previous_batch_end
             access("train", labels, ids)
-            images, labels = images.to(device), labels.to(device)
+            images = images.to(device, non_blocking=True,
+                               memory_format=torch.channels_last if channels_last else torch.contiguous_format)
+            labels = labels.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=device.type, enabled=use_amp):
                 _, z = model(images)
@@ -200,9 +227,12 @@ def train_task0(config, resume=None, smoke=False):
             scaler.step(optimizer)
             scaler.update()
             n = len(labels)
-            totals.update({"n": n, "ce": ce.item() * n, "ac": ac.item() * n,
-                           "correct": int((logits.argmax(1) == labels).sum())})
+            totals["n"] += n
+            # Gom metric trên GPU; chỉ chuyển về CPU lúc in log.
+            metric_sums += torch.stack([ce.detach().float() * n, ac.detach().float() * n,
+                                        (logits.argmax(1) == labels).sum().float()])
             if step == 1 or step % log_every == 0 or step == len(train_loader):
+                totals["ce"], totals["ac"], totals["correct"] = metric_sums.tolist()
                 elapsed = time.perf_counter() - begin
                 eta = elapsed / step * (len(train_loader) - step)
                 avg_ce, avg_ac = totals["ce"] / totals["n"], totals["ac"] / totals["n"]
@@ -211,6 +241,10 @@ def train_task0(config, resume=None, smoke=False):
                        f"Loss={avg_ce + config['lambda_ac'] * avg_ac:.4f} | CE={avg_ce:.4f} | "
                        f"AC={avg_ac:.4f} | Acc={totals['correct'] / totals['n']:.2%} | "
                        f"{totals['n'] / elapsed:.1f} ảnh/s | ETA train={eta:.0f}s | peak VRAM={vram:.0f} MB")
+            previous_batch_end = time.perf_counter()
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        train_seconds = time.perf_counter() - begin
         report("Đang chạy validation...")
         val = validate(model, head, val_loader, device, access, report, log_every)
         log = {"epoch": epoch + 1, "train_ce": totals["ce"] / totals["n"],
@@ -218,6 +252,8 @@ def train_task0(config, resume=None, smoke=False):
                "train_loss": (totals["ce"] + config["lambda_ac"] * totals["ac"]) / totals["n"],
                "train_accuracy": totals["correct"] / totals["n"], "validation": val,
                "lr": optimizer.param_groups[0]["lr"], "seconds": time.perf_counter() - begin,
+               "train_seconds": train_seconds, "data_wait_seconds": data_seconds,
+               "train_images_per_second": totals["n"] / train_seconds,
                "peak_vram_mb": torch.cuda.max_memory_allocated() / 1024 ** 2 if device.type == "cuda" else 0}
         scheduler.step()
         history.append(log)
@@ -240,9 +276,11 @@ def train_task0(config, resume=None, smoke=False):
         report(f"Đồng bộ Drive: {config['persist_dir']}" if config.get("persist_dir") else "Chỉ lưu local")
         sync_run(output, config.get("persist_dir"))
         report(f"Đã lưu epoch {epoch + 1}")
+    del train_loader  # Giải phóng worker và cache train trước khi tính stats.
     report("Đang tính thống kê Gaussian trên train với tiền xử lý xác định...")
     stats_loader = make_loader(train_rows, config["stage_dir"], "train", config)
     stats = compute_stats(model, stats_loader, device, access)
+    del stats_loader
     report(f"Đã tính thống kê | số ảnh/lớp={stats['counts'].tolist()}")
     classifier = GaussianClassifier(stats, config["gamma"], config["covariance_jitter"], device)
     distances, labels_all = [], []
@@ -269,6 +307,8 @@ def train_task0(config, resume=None, smoke=False):
     # Nạp lại representation và classifier, so sánh dự đoán cùng batch.
     loaded = torch.load(output / "checkpoint.pt", map_location="cpu", weights_only=False)
     restored = Representation().to(device)
+    if channels_last:
+        restored.to(memory_format=torch.channels_last)
     restored.load_state_dict(loaded["model_state"])
     restored.eval()
     restored_classifier = GaussianClassifier(loaded["stats"], config["gamma"], config["covariance_jitter"], device)

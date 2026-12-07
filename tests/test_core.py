@@ -6,13 +6,35 @@ from pathlib import Path
 import torch
 import yaml
 
+from PIL import Image
+
 from wildlife12.data import CLASSES, TaskDataset, read_manifest
 from wildlife12.gaussian import GaussianClassifier, compute_stats
 from wildlife12.model import Representation, anti_collapse
 
 
 class CoreTests(unittest.TestCase):
+    def test_cached_images_match_disk_and_smoke_supports_large_batch(self):
+        from wildlife12.train import make_loader
 
+        with tempfile.TemporaryDirectory() as folder:
+            rows = []
+            for i in range(6):
+                Image.new("RGB", (256, 256), (i * 30, 60, 100)).save(Path(folder) / f"{i}.jpg")
+                rows.append({"relative_path": f"{i}.jpg", "class_id": i // 2,
+                             "sample_id": str(i), "split": "train"})
+            cached = TaskDataset(rows, folder, "train", cache_images=True)
+            disk = TaskDataset(rows, folder, "train")
+            self.assertIsNotNone(cached.cached_images)
+            torch.testing.assert_close(cached[0][0], disk[0][0])
+            uncached = TaskDataset(rows, folder, "train", cache_images=True, cache_max_mb=0)
+            self.assertIsNone(uncached.cached_images)
+            loader = make_loader(rows, folder, "train", {
+                "batch_size": 128, "num_workers": 0, "persistent_workers": True,
+            }, train=True)
+            images, labels, ids = next(iter(loader))
+            self.assertEqual(len(images), 6)
+            self.assertEqual(set(ids), {str(i) for i in range(6)})
 
     def test_class_schedule_matches_config(self):
         path = Path(__file__).resolve().parents[1] / "configs" / "classes.yaml"

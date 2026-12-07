@@ -1,4 +1,5 @@
 import hashlib
+import io
 import random
 import shutil
 from collections import Counter
@@ -46,18 +47,19 @@ def image_path(root, relative):
     return path
 
 
-def stage_images(rows, root, destination, progress=None):
-    """Chỉ copy ảnh được cấp; kiểm tra hash và giải mã trước khi train."""
+def stage_images(rows, root, destination, progress=None, verify_images=True):
+    """Copy ảnh được cấp; tùy chọn kiểm tra SHA và giải mã trước khi train."""
     for index, row in enumerate(rows, 1):
         source = image_path(root, row["relative_path"])
         target = image_path(destination, row["relative_path"])
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists():
             shutil.copy2(source, target)
-        if hashlib.sha256(target.read_bytes()).hexdigest() != row["sha256"]:
-            raise ValueError(f"Ảnh không khớp SHA-256: {target}; kiểm tra/xóa bản cache này")
-        with Image.open(target) as im:
-            ImageOps.exif_transpose(im).convert("RGB").load()
+        if verify_images:
+            if hashlib.sha256(target.read_bytes()).hexdigest() != row["sha256"]:
+                raise ValueError(f"Ảnh không khớp SHA-256: {target}; kiểm tra/xóa bản cache này")
+            with Image.open(target) as im:
+                ImageOps.exif_transpose(im).convert("RGB").load()
         if progress and (index == 1 or index % 200 == 0 or index == len(rows)):
             progress(f"Stage {index}/{len(rows)} ảnh ({index / len(rows):.0%})")
 
@@ -70,12 +72,22 @@ def make_transform(train=False):
 
 
 class TaskDataset(Dataset):
-    def __init__(self, rows, root, split, train=False):
+    def __init__(self, rows, root, split, train=False, cache_images=False, cache_max_mb=2048):
         if not rows or any(r["class_id"] not in [0, 1, 2] or r["split"] != split for r in rows):
             raise ValueError("Task 0 chỉ nhận đúng split và lớp 0, 1, 2")
         self.rows = rows
         self.root = root
         self.transform = make_transform(train)
+        self.cached_images = None
+        if cache_images:
+            paths = [image_path(root, row["relative_path"]) for row in rows]
+            size_mb = sum(path.stat().st_size for path in paths) / 1024 ** 2
+            if size_mb <= cache_max_mb:
+                # Chỉ cache byte ảnh gốc; augmentation vẫn được tạo mới mỗi lần đọc.
+                self.cached_images = [path.read_bytes() for path in paths]
+                print(f"RAM cache {split}: {len(rows)} ảnh, {size_mb:.0f} MB", flush=True)
+            else:
+                print(f"RAM cache {split}: {size_mb:.0f} MB vượt giới hạn {cache_max_mb} MB; đọc local SSD", flush=True)
 
     def __len__(self):
         return len(self.rows)
@@ -84,7 +96,9 @@ class TaskDataset(Dataset):
         row = self.rows[index]
         if row["class_id"] not in [0, 1, 2]:
             raise ValueError("Lớp ngoài Task 0")
-        with Image.open(image_path(self.root, row["relative_path"])) as im:
+        source = (io.BytesIO(self.cached_images[index]) if self.cached_images is not None
+                  else image_path(self.root, row["relative_path"]))
+        with Image.open(source) as im:
             image = self.transform(ImageOps.exif_transpose(im).convert("RGB"))
         return image, row["class_id"], row["sample_id"]
 

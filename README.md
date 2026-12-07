@@ -20,6 +20,22 @@ REPO_URL = 'https://github.com/chuong1104/Demo.git'
 Ô thiết lập clone repository vào `/content/Demo`; nếu đã clone thì chạy `git pull --ff-only`. Repository cần có `pyproject.toml`, `src/`, `configs/`, `tests/` ở thư mục gốc. Đẩy các thay đổi code lên GitHub trước khi chạy notebook trên Colab.
 Notebook thêm `/content/Demo/src` vào `sys.path` của kernel và `PYTHONPATH` cho tiến trình CLI/test, nên import package hoạt động ngay trong phiên hiện tại. Nếu gặp `ModuleNotFoundError: wildlife12`, chạy lại ô GitHub và ô cấu hình của notebook cập nhật; ô cấu hình sẽ báo rõ nếu repository chưa có `performance.py`.
 Nếu cập nhật code trong cùng phiên, chạy lại ô cài đặt; nếu đã import package trong Python của notebook, khởi động lại phiên để tránh giữ module cũ trong bộ nhớ.
+Riêng luồng train/CLI và hiển thị log, có thể cập nhật ngay trong notebook cũ mà không tải lại file: push code lên GitHub, rồi chạy một ô mới:
+
+```python
+import importlib
+import subprocess
+import sys
+
+subprocess.run(['git', '-C', '/content/Demo', 'pull', '--ff-only'], check=True)
+sys.path.insert(0, '/content/Demo/src')
+importlib.invalidate_caches()
+from wildlife12 import colab
+importlib.reload(colab)
+run_cli = colab.run_cli
+```
+
+Sau đó gọi lại train/resume bằng các biến CONFIG_PATH và đường dẫn run hiện tại. Mỗi lần gọi CLI tạo tiến trình mới đọc code vừa pull. Tiến trình train đang chạy vẫn dùng code cũ; cập nhật này áp dụng cho lần gọi kế tiếp. Không chạy lại ô cũ định nghĩa `run_cli` sau ô cập nhật vì sẽ ghi đè hàm vừa nạp.
 Repo public không cần đăng nhập; repo private cần xác thực Git riêng, không ghi token vào URL hoặc notebook. Dữ liệu vẫn ở `MyDrive/Wildlife12`, checkpoint vẫn ở `MyDrive/Wildlife12_runs`; không đưa dataset/checkpoint lên GitHub. Notebook không còn luồng tải ZIP hoặc tìm thư mục code trên Drive.
 
 Không cần cài lại torch/torchvision trên Colab nếu import đang hoạt động. Notebook lưu phiên bản thực tế vào run; chưa có lockfile được xác nhận trên Colab.

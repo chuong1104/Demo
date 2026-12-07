@@ -1,0 +1,23 @@
+# Cấu hình pilot, cần chọn lại bằng train/validation trước khi báo cáo.
+method: task0_ce_ac_pilot
+seed: 42
+data_root: /content/drive/MyDrive/Wildlife12
+# CSV thực tế: path,label,class_id,task_id,split,sha256,width,height.
+# Đọc split đã có; lọc Task 0 từ dataset.csv, không chia lại dữ liệu.
+manifest: splits_v1/dataset.csv
+output_dir: /content/wildlife12_runtime/runs/task0_pilot
+persist_dir: /content/drive/MyDrive/Wildlife12_runs/task0_pilot
+stage_dir: /content/wildlife12_runtime/data/task0_pilot
+epochs: 30
+batch_size: 16
+num_workers: 2
+lr: 0.01
+momentum: 0.9
+weight_decay: 0.0005
+lambda_ac: 1.0
+ac_beta: 1.0
+# Batch 16/32 có covariance 64 chiều suy biến: thêm jitter trước Cholesky.
+ac_jitter: 0.0001
+gamma: 1.0
+covariance_jitter: 0.000001
+amp: true

@@ -1,0 +1,18 @@
+tasks:
+  - [zebra, wildebeest, giraffe]
+  - [rhinoceros, lion, elephant]
+  - [jaguar, baboon, reindeer]
+  - [wolf, bear, sea_turtle]
+names_vi:
+  - Ngựa vằn
+  - Linh dương đầu bò
+  - Hươu cao cổ
+  - Tê giác
+  - Sư tử
+  - Voi
+  - Báo đốm Mỹ
+  - Khỉ đầu chó
+  - Tuần lộc
+  - Sói
+  - Gấu
+  - Rùa biển

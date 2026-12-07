@@ -7,20 +7,19 @@ Sau train, dùng thống kê Gaussian và khoảng cách Mahalanobis để nhậ
 ## Chạy trên Colab
 
 Mở [notebooks/Wildlife12_Task0.ipynb](notebooks/Wildlife12_Task0.ipynb), chọn runtime GPU rồi chạy lần lượt.
-Notebook có sẵn các bước mount Drive, kiểm tra môi trường, copy code về `/content`, kiểm tra dữ liệu, smoke, train, resume, test và nhận diện ảnh.
-Đặt repository này vào `MyDrive/Wildlife12_code`, hoặc sửa biến `CODE_ON_DRIVE` trong notebook.
-Nếu gặp `AssertionError: Check CODE_ON_DRIVE`, Drive đã mount nhưng thiếu thư mục mã nguồn tại đường dẫn này. Mở bản notebook cập nhật: ô thiết lập tìm project ở các thư mục con trực tiếp của MyDrive; nếu chưa có, cho tải `Wildlife12_Task0_code.zip` lên, giải nén và lưu code vào Drive. Notebook mở trên Colab không tự mang theo các file `src/`, `configs/` và `pyproject.toml`.
+Notebook có sẵn các bước mount Drive, clone code từ GitHub, kiểm tra môi trường, kiểm tra dữ liệu, smoke, train, resume, test và nhận diện ảnh.
 
-### Dùng GitHub thay cho ZIP hoặc thư mục code trên Drive
+### Mã nguồn từ GitHub
 
-Đưa mã nguồn dự án lên repository có `pyproject.toml`, `src/`, `configs/`, `tests/` ở thư mục gốc. Trong ô thiết lập notebook, sửa:
+Notebook đã cấu hình repository của dự án:
 
 ```python
-REPO_URL = 'https://github.com/your-name/Wildlife12.git'
+REPO_URL = 'https://github.com/chuong1104/Demo.git'
 ```
 
-Khi có URL, notebook ưu tiên clone nhánh mặc định từ GitHub vào Colab, sau đó cài package như bình thường. Mỗi lần chạy lại ô thiết lập sẽ clone bản hiện tại của nhánh đó. Nếu cập nhật code trong cùng phiên, chạy lại ô cài đặt; nếu đã import package trong Python của notebook, khởi động lại phiên để tránh giữ module cũ trong bộ nhớ.
-Để trống URL để dùng code trên Drive hoặc tải ZIP. Repo public không cần đăng nhập; repo private cần xác thực Git riêng, không ghi token vào URL hoặc notebook. Dữ liệu vẫn ở `MyDrive/Wildlife12`, checkpoint vẫn ở `MyDrive/Wildlife12_runs`; không đưa dataset/checkpoint lên GitHub.
+Ô thiết lập clone repository vào `/content/Demo`; nếu đã clone thì chạy `git pull --ff-only`. Repository cần có `pyproject.toml`, `src/`, `configs/`, `tests/` ở thư mục gốc. Đẩy các thay đổi code lên GitHub trước khi chạy notebook trên Colab.
+Nếu cập nhật code trong cùng phiên, chạy lại ô cài đặt; nếu đã import package trong Python của notebook, khởi động lại phiên để tránh giữ module cũ trong bộ nhớ.
+Repo public không cần đăng nhập; repo private cần xác thực Git riêng, không ghi token vào URL hoặc notebook. Dữ liệu vẫn ở `MyDrive/Wildlife12`, checkpoint vẫn ở `MyDrive/Wildlife12_runs`; không đưa dataset/checkpoint lên GitHub. Notebook không còn luồng tải ZIP hoặc tìm thư mục code trên Drive.
 
 Không cần cài lại torch/torchvision trên Colab nếu import đang hoạt động. Notebook lưu phiên bản thực tế vào run; chưa có lockfile được xác nhận trên Colab.
 
@@ -28,7 +27,6 @@ Không cần cài lại torch/torchvision trên Colab nếu import đang hoạt 
 
 ```text
 MyDrive/
-├── Wildlife12_code/            # repository này
 ├── Wildlife12/
 │   ├── images/
 │   │   ├── zebra/

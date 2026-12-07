@@ -88,9 +88,17 @@ def train_task0(config, resume=None, smoke=False):
     output = Path(config["output_dir"])
     output.mkdir(parents=True, exist_ok=True)
     if (output / "COMPLETE.json").exists():
-        raise ValueError("Run đã hoàn tất; dùng output_dir mới")
+        raise ValueError(f"Run đã hoàn tất: {output}. Checkpoint: {output / 'checkpoint.pt'}. "
+                         "Muốn train mới, đổi RUN_NAME rồi chạy lại ô thiết lập và cấu hình.")
     if not resume and any(output.iterdir()):
-        raise ValueError("Thư mục run không rỗng; chọn run mới hoặc --resume")
+        if (output / "resume.pt").is_file():
+            raise ValueError(f"Run đã có checkpoint: {output / 'resume.pt'}. "
+                             "Để tiếp tục, giữ nguyên cấu hình và thêm "
+                             f"--resume {output / 'resume.pt'}. "
+                             "Muốn train mới, đổi RUN_NAME rồi chạy lại ô thiết lập và cấu hình.")
+        raise ValueError(f"Thư mục run không rỗng: {output}; chưa có resume.pt để tiếp tục. "
+                         "Đổi RUN_NAME rồi chạy lại ô thiết lập và cấu hình để train mới. "
+                         "Các file của run cũ được giữ nguyên.")
     for key in ["epochs", "batch_size", "lr", "gamma", "covariance_jitter", "ac_jitter", "ac_beta"]:
         if config[key] <= 0:
             raise ValueError(f"{key} phải dương")

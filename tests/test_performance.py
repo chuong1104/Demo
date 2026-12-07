@@ -4,9 +4,9 @@ from wildlife12.performance import hardware_settings
 
 
 class HardwareTests(unittest.TestCase):
-    def test_explicit_profile_rejects_wrong_gpu(self):
-        with self.assertRaisesRegex(ValueError, "cần GPU L4"):
-            hardware_settings("Tesla T4", 50, 4, "l4")
+    def test_unsupported_gpu_has_clear_error(self):
+        with self.assertRaisesRegex(ValueError, "chưa có cấu hình"):
+            hardware_settings("Unknown GPU", 50, 4)
 
     def test_low_ram_disables_cache_and_caps_workers(self):
         settings = hardware_settings("Tesla T4", 12, 2)

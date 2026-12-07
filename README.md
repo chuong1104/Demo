@@ -100,16 +100,15 @@ Chạy smoke bằng notebook trước. `--smoke` dùng CE, một epoch, chọn n
 
 ## Cấu hình và đầu ra
 
-`configs/task0.yaml` là **pilot**, chưa phải cấu hình tái lập paper hay kết quả báo cáo. CLI mặc định dùng batch 16. Notebook có lựa chọn `HARDWARE` và tự ghi cấu hình tăng tốc vào `task0_colab.yaml`:
+`configs/task0.yaml` là **pilot**, chưa phải cấu hình tái lập paper hay kết quả báo cáo. CLI mặc định dùng batch 16. Notebook tự nhận GPU/RAM/CPU đang kết nối, chọn cấu hình tăng tốc và ghi vào `task0_colab.yaml`, không có ô chọn phần cứng hoặc batch:
 
-| Lựa chọn | Batch khởi điểm | DataLoader | Cache ảnh nén trên RAM |
+| GPU nhận được | Batch khởi điểm | DataLoader | Cache ảnh nén trên RAM |
 |---|---:|---|---|
-| `auto` | Theo GPU thực tế | Tối đa 4 worker, không vượt số CPU | Bật khi RAM hệ thống ≥20 GiB |
-| `t4_high_ram` | 64 | Prefetch 2 batch/worker, giữ worker train giữa các epoch | Giới hạn 2.048 MiB cho mỗi Dataset |
-| `l4` | 128 | Như trên | Bật khi RAM hệ thống ≥20 GiB |
+| T4 | 64 | Tối đa 4 worker, không vượt số CPU; prefetch 2 batch/worker | Bật khi RAM ≥20 GiB, tối đa 2.048 MiB/Dataset |
+| L4 | 128 | Như trên; giữ worker train giữa các epoch | Như trên |
 
-Chọn T4 + High RAM hoặc L4 trong cài đặt runtime Colab trước; biến `HARDWARE` chỉ chọn cấu hình code, không đổi phần cứng Colab. RAM mở rộng giúp cache/nạp dữ liệu, không tăng VRAM của T4. Nếu thiếu RAM, code tắt cache; nếu Dataset vượt giới hạn cache, code đọc ảnh từ local SSD. Cache chỉ giữ byte ảnh gốc, augmentation vẫn sinh mới mỗi lần đọc.
-`BATCH_SIZE=0` dùng batch của profile. Nếu CUDA OOM, thử `BATCH_SIZE=32` trên T4 hoặc `64` trên L4 trước khi train lại với RUN_NAME mới. Smoke tự giảm batch xuống số ảnh thực tế nếu cần.
+Kết nối T4 + High RAM hoặc L4 trong cài đặt runtime Colab rồi chạy notebook. RAM mở rộng giúp cache/nạp dữ liệu, không tăng VRAM của T4. Nếu thiếu RAM, code tắt cache; nếu Dataset vượt giới hạn cache, code đọc ảnh từ local SSD. Cache chỉ giữ byte ảnh gốc, augmentation vẫn sinh mới mỗi lần đọc.
+Nếu CUDA OOM, có thể thêm `config['batch_size'] = 32` trên T4 hoặc `64` trên L4 trước dòng ghi CONFIG_PATH, dùng RUN_NAME mới. Smoke tự giảm batch xuống số ảnh thực tế nếu cần.
 
 Các profile bật AMP FP16, channels-last cho model/ảnh train, cuDNN benchmark, copy GPU non-blocking và gom metric trên GPU đến lúc in log. Các lựa chọn này tham khảo [hướng dẫn tối ưu PyTorch](https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html). Không thay LR hoặc số epoch tự động; đổi batch làm thay đổi số bước optimizer/epoch, BatchNorm và ước lượng AC, vì vậy cần xem lại validation. Epoch 30 và LR 0.01 vẫn là giá trị pilot.
 Log JSON mỗi epoch có `train_images_per_second`, `train_seconds`, `data_wait_seconds` để đo trên GPU thực được cấp. `data_wait_seconds` đo thời gian tiến trình train đợi DataLoader; chưa phải thời gian decode tổng của các worker. Epoch đầu có chi phí khởi động/cache/cuDNN nên so sánh tốc độ các epoch tiếp theo. Chưa có benchmark để cam kết mức tăng tốc T4/L4.

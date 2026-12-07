@@ -1,0 +1,3 @@
+# Optional Colab video demo. Training does not import MegaDetector/OpenCV.
+# Package/API: https://pypi.org/project/megadetector/10.0.28/
+megadetector==10.0.28

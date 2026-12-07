@@ -99,6 +99,12 @@ def main():
     predict.add_argument("--checkpoint", required=True)
     predict.add_argument("--image", required=True)
     predict.add_argument("--unknown", action="store_true")
+    video = commands.add_parser("video", help="MegaDetector + Task 0: xuất video có khung và nhãn loài")
+    video.add_argument("--checkpoint", required=True)
+    video.add_argument("--input", required=True)
+    video.add_argument("--output-dir", required=True)
+    video.add_argument("--detector", default="MDV5A")
+    video.add_argument("--threshold", type=float, default=0.2)
     args = parser.parse_args()
     if args.command == "audit":
         print(json.dumps(summary(read_manifest(args.manifest)), ensure_ascii=False, indent=2))
@@ -120,6 +126,9 @@ def main():
         train_task0(config, args.resume, args.smoke)
     elif args.command == "evaluate":
         evaluate(args.checkpoint, args.data_root, args.output_dir)
+    elif args.command == "video":
+        from wildlife12.video import predict_video
+        predict_video(args.checkpoint, args.input, args.output_dir, args.detector, args.threshold)
     else:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         state, model, classifier = load_model(args.checkpoint, device)

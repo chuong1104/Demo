@@ -104,13 +104,14 @@ src/wildlife12/
 ├── gaussian.py             # thống kê cộng gộp, classifier
 ├── train.py                # train/validation, AMP, resume cuối epoch
 ├── storage.py              # checkpoint và copy Drive có kiểm tra hash
-└── cli.py                  # audit, train, evaluate, predict
+├── video.py                # MegaDetector animal crops → Gaussian → video có khung/nhãn
+└── cli.py                  # audit, check-images, train, evaluate, predict, video
 notebooks/Wildlife12_Task0.ipynb
 tests/test_core.py
 docs/method_decisions.md
 ```
 
-Chỉ tạo module đang dùng cho Task 0. Task 1–3, detector, video, API và frontend sẽ bổ sung sau theo kế hoạch.
+Đã có demo video MegaDetector + classifier Task 0. Task 1–3, API và frontend sẽ bổ sung sau theo kế hoạch.
 
 ## Lệnh chính
 
@@ -125,6 +126,23 @@ python -m unittest discover -s tests -v
 ```
 
 Chạy smoke bằng notebook trước. `--smoke` dùng CE, một epoch, chọn nguyên nhóm với mục tiêu tối thiểu 16 ảnh/lớp/split; nếu nhóm lớn có thể lấy nhiều hơn. Smoke phải dùng output/persist/stage riêng.
+
+## Demo video trên Colab
+
+Sau khi có `checkpoint.pt` từ train Task 0 hoàn tất, chạy cell **7. Tải video lên — MegaDetector + nhận diện loài** ở cuối notebook. Cell cài `requirements-video.txt`, cho chọn một video, xử lý rồi hiển thị và tải `annotated.mp4`. Mỗi lần chạy có thư mục riêng dưới `/content/wildlife12_runtime/video_demo/`, kèm `detections.csv` theo từng frame. Kết quả demo lưu local Colab; tải về trước khi ngắt runtime.
+
+Dùng API chính thức của [MegaDetector](https://megadetector.readthedocs.io/en/latest/) với model `MDV5A`, tự tải weights lần đầu. Chỉ lấy category `1` (animal) với confidence ≥0.2, đổi bbox chuẩn hóa `xywh` thành crop rồi đưa qua transform và Gaussian classifier của checkpoint. Nhãn hiển thị loài, `det` là confidence detector và `d` là khoảng cách Gaussian, không phải xác suất loài. Khung cam/`can xac minh (loai?)` khi vượt ngưỡng validation; khung xanh khi trong ngưỡng. Ngưỡng chưa được kiểm chứng trên crop/video hoặc loài lạ. Hiện chỉ phân loại zebra/wildebeest/giraffe, không dùng checkpoint smoke.
+
+Chạy detection/phân loại mới trên từng frame; chưa có tracking hoặc ID xuyên frame. Xuất MP4 H.264 bằng FFmpeg, kích thước lẻ được pad, FPS cố định theo metadata đầu vào và giữ âm thanh nếu có. Video VFR được xuất thành CFR. Video demo không đọc CSV dataset và không thay đổi split/metric test. Nên bắt đầu bằng clip ngắn. Thư viện video được cài riêng; cell giữ phiên bản torch/torchvision/numpy hiện có qua pip constraints.
+
+**Notebook đang mở không tự thêm cell sau `git pull`.** Sau khi push bản sửa lên GitHub, cập nhật code trong Colab rồi mở lại notebook mới, hoặc thêm một cell vào notebook cũ và dán nội dung cell 7 từ file đã cập nhật. Không cần train lại nếu đã có checkpoint hoàn tất của run hiện tại.
+
+CLI tương đương (cần FFmpeg và thư viện video):
+
+```bash
+pip install -r requirements-video.txt
+python -m wildlife12.cli video --checkpoint /path/to/checkpoint.pt --input /path/to/input.mp4 --output-dir /path/to/new_video_demo --detector MDV5A --threshold 0.2
+```
 
 ## Cấu hình và đầu ra
 

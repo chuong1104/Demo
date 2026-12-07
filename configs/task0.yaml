@@ -11,6 +11,8 @@ stage_dir: /content/wildlife12_runtime/data/task0_pilot
 epochs: 30
 batch_size: 16
 num_workers: 2
+# In tiến độ sau mỗi 20 batch và batch đầu/cuối của epoch.
+log_every: 20
 lr: 0.01
 momentum: 0.9
 weight_decay: 0.0005

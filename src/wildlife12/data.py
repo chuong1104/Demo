@@ -46,9 +46,9 @@ def image_path(root, relative):
     return path
 
 
-def stage_images(rows, root, destination):
+def stage_images(rows, root, destination, progress=None):
     """Chỉ copy ảnh được cấp; kiểm tra hash và giải mã trước khi train."""
-    for row in rows:
+    for index, row in enumerate(rows, 1):
         source = image_path(root, row["relative_path"])
         target = image_path(destination, row["relative_path"])
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -58,6 +58,8 @@ def stage_images(rows, root, destination):
             raise ValueError(f"Ảnh không khớp SHA-256: {target}; kiểm tra/xóa bản cache này")
         with Image.open(target) as im:
             ImageOps.exif_transpose(im).convert("RGB").load()
+        if progress and (index == 1 or index % 200 == 0 or index == len(rows)):
+            progress(f"Stage {index}/{len(rows)} ảnh ({index / len(rows):.0%})")
 
 
 def make_transform(train=False):

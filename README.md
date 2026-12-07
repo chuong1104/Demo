@@ -103,6 +103,8 @@ Chạy smoke bằng notebook trước. `--smoke` dùng CE, một epoch, chọn n
 AMP chỉ bật trên CUDA; covariance/Cholesky tính FP32, thống kê cộng gộp FP64 trên CPU. Không dùng `torch.compile`, framework trainer hoặc dịch vụ ngoài.
 
 Run lưu `resume.pt`, `checkpoint.pt`, cấu hình, môi trường, hash manifest, log loss/accuracy/thời gian/VRAM, log lượt đọc thực, metric validation và `COMPLETE.json`.
+Log hiển thị trực tiếp trên Colab và lưu vào `training.log`: tiến độ copy/kiểm tra ảnh, thiết bị, epoch, batch, loss tổng, CE, AC, accuracy, tốc độ ảnh/giây, thời gian còn lại của lượt train và VRAM cực đại. Các metric batch là trung bình từ đầu epoch; AC có thể âm theo công thức loss. Validation ghi CE và accuracy của head; accuracy Gaussian được ghi khi chốt model.
+Đặt `log_every: 20` trong cấu hình để in mỗi 20 batch; batch đầu/cuối luôn được in. `train_log.jsonl` giữ metric từng epoch, có thêm `train_loss`; trường `seconds` đo train + validation, chưa gồm lưu checkpoint/đồng bộ Drive. Hai file log được đồng bộ về thư mục run trên Drive sau mỗi epoch.
 Thống kê gồm count, mean backbone 512, mean chiếu 64, covariance gốc 64×64; không lưu embedding từng ảnh trong checkpoint.
 Chọn **epoch cuối**. Accuracy validation theo head được ghi mỗi epoch; accuracy Gaussian được tính khi chốt model.
 Ngưỡng tùy chọn là phân vị 95% khoảng cách validation; đây là heuristic, chưa chứng minh nhận biết lớp lạ.

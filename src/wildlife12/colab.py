@@ -16,12 +16,11 @@ def progress_content(message):
     if not match:
         return message, {"text/plain": message}
     phase, step, total, unit, elapsed, eta, metrics = match.groups()
-    color = "#16a34a" if phase == "Train" else "#2563eb"
     html = (
-        '<div style="font:13px monospace;max-width:900px;margin:6px 0">'
+        '<div style="font:13px monospace;max-width:480px;margin:4px 0">'
         f'<div><b>{escape(phase)}</b> &nbsp; <b>{escape(metrics or "")}</b></div>'
         f'<progress aria-label="{escape(phase)}" value="{step}" max="{total}" '
-        f'style="width:100%;height:14px;accent-color:{color}"></progress>'
+        'style="width:240px;max-width:100%;height:8px;accent-color:#000"></progress>'
         f'<div style="opacity:.65">{step}/{total} {escape(unit)} &nbsp; '
         f'{int(step) / int(total):.0%} &nbsp; {elapsed} · ETA {eta}</div></div>'
     )

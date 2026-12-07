@@ -95,7 +95,7 @@ def train_task0(config, resume=None, smoke=False):
             raise ValueError(f"{key} phải dương")
     if config["batch_size"] < 2 or config["num_workers"] < 0 or config["lambda_ac"] < 0:
         raise ValueError("Batch >= 2, workers và lambda_ac >= 0")
-    log_every = config.get("log_every", 20)
+    log_every = config.get("log_every", 5)
     if not isinstance(log_every, int) or log_every < 1:
         raise ValueError("log_every phải là số nguyên >= 1")
     def report(message, progress=False):
@@ -148,7 +148,7 @@ def train_task0(config, resume=None, smoke=False):
     report(f"Tăng tốc: channels_last={channels_last} | cudnn_benchmark={torch.backends.cudnn.benchmark} | "
            f"prefetch={config.get('prefetch_factor', 2)} | persistent_workers={train_loader.persistent_workers}")
     report(f"Lưu local: {output} | Drive: {config.get('persist_dir') or 'tắt'}")
-    report("Metric train là trung bình từ đầu epoch; loss = CE + lambda_AC × AC (AC có thể âm)")
+    report(f"Metric train là trung bình từ đầu epoch; loss = CE + {config['lambda_ac']:g} × AC (AC có thể âm)")
     report("Validation mỗi epoch dùng head CE; Gaussian được đánh giá sau khi chốt model")
     params = list(model.parameters()) + list(head.parameters())
     optimizer = torch.optim.SGD(params, lr=config["lr"], momentum=config["momentum"],

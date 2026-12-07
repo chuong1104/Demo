@@ -1,15 +1,20 @@
+import time
+
 import torch
 from torch.nn import functional as F
 
+from wildlife12.training_log import format_progress
+
 
 @torch.no_grad()
-def compute_stats(model, loader, device, access):
+def compute_stats(model, loader, device, access, progress=None, log_every=20):
     model.eval()
     counts = torch.zeros(3, dtype=torch.long)
     means_h = torch.zeros(3, 512, dtype=torch.float64)
     means_z = torch.zeros(3, 64, dtype=torch.float64)
     m2 = torch.zeros(3, 64, 64, dtype=torch.float64)
-    for images, labels, ids in loader:
+    begin = time.perf_counter()
+    for step, (images, labels, ids) in enumerate(loader, 1):
         access("stats", labels, ids)
         h, z = model(images.to(device))
         h, z = h.cpu().double(), z.cpu().double()
@@ -26,6 +31,9 @@ def compute_stats(model, loader, device, access):
             means_h[c] += (bh.mean(0) - means_h[c]) * n / total
             means_z[c] += delta * n / total
             counts[c] = total
+        if progress and (step == 1 or step % log_every == 0 or step == len(loader)):
+            progress(format_progress("Gaussian", step, len(loader), time.perf_counter() - begin,
+                                     f"{int(counts.sum())} ảnh"))
     if (counts < 2).any():
         raise ValueError("Covariance N-1 cần ít nhất 2 ảnh mỗi lớp")
     cov = m2 / (counts[:, None, None] - 1)

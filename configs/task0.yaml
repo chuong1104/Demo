@@ -20,8 +20,8 @@ cache_images: false
 cache_max_mb: 2048
 channels_last: false
 cudnn_benchmark: false
-# In tiến độ sau mỗi 20 batch và batch đầu/cuối của epoch.
-log_every: 20
+# Cập nhật thanh tiến độ sau mỗi 5 batch và batch đầu/cuối của epoch.
+log_every: 5
 lr: 0.01
 momentum: 0.9
 weight_decay: 0.0005

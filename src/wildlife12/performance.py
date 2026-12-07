@@ -18,5 +18,5 @@ def hardware_settings(gpu_name, ram_gb, cpu_count):
         "amp": True,
         "channels_last": True,
         "cudnn_benchmark": True,
-        "log_every": 20,
+        "log_every": 5,
     }

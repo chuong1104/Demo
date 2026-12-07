@@ -88,7 +88,6 @@ class TaskDataset(Dataset):
             if size_mb <= cache_max_mb:
                 # Chỉ cache byte ảnh gốc; augmentation vẫn được tạo mới mỗi lần đọc.
                 self.cached_images = [path.read_bytes() for path in paths]
-                print(f"RAM cache {split}: {len(rows)} ảnh, {size_mb:.0f} MB", flush=True)
             else:
                 print(f"RAM cache {split}: {size_mb:.0f} MB vượt giới hạn {cache_max_mb} MB; đọc local SSD", flush=True)
 

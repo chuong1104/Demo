@@ -1,8 +1,11 @@
 import os
+import sys
 import time
 
 
 PROGRESS_PREFIX = "@@PROGRESS@@"
+STATUS_PREFIX = "@@STATUS@@"
+_progress_width = 0
 
 
 def duration(seconds):
@@ -22,12 +25,25 @@ def format_progress(phase, step, total, elapsed, metrics="", unit="batch"):
     return f"{line} | {metrics}" if metrics else line
 
 
-def log_message(path, message, progress=False):
+def log_message(path, message, progress=False, *, detail=False, status=False):
     """File luôn là text; notebook nhận dòng tiến độ riêng để cập nhật tại chỗ."""
     line = f"[{time.strftime('%H:%M:%S', time.gmtime())} UTC] {message}"
     with open(path, "a", encoding="utf-8") as f:
         f.write(line + "\n")
-    if progress and os.environ.get("WILDLIFE12_NOTEBOOK") == "1":
-        print(PROGRESS_PREFIX + message, flush=True)
+    if detail:
+        return
+    if os.environ.get("WILDLIFE12_NOTEBOOK") == "1":
+        prefix = PROGRESS_PREFIX if progress else STATUS_PREFIX if status else ""
+        print(prefix + message, flush=True)
+    elif sys.stdout.isatty():
+        global _progress_width
+        if progress or status:
+            print("\r" + message.ljust(_progress_width), end="", flush=True)
+            _progress_width = len(message)
+        else:
+            if _progress_width:
+                print(flush=True)
+                _progress_width = 0
+            print(message, flush=True)
     else:
-        print(line, flush=True)
+        print(message, flush=True)
